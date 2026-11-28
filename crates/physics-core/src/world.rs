@@ -1,0 +1,85 @@
+use glam::Vec3;
+
+use crate::body::RigidBody;
+use crate::integrator::{Integrator, integrate};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorldConfig {
+    pub gravity: Vec3,
+    pub timestep: f32,
+    pub substeps: u32,
+    pub solver_iterations: u32,
+    pub integrator: Integrator,
+    pub max_ticks_per_frame: u32,
+}
+
+impl Default for WorldConfig {
+    fn default() -> Self {
+        Self {
+            gravity: Vec3::new(0.0, -9.81, 0.0),
+            timestep: 1.0 / 120.0,
+            substeps: 2,
+            solver_iterations: 8,
+            integrator: Integrator::default(),
+            max_ticks_per_frame: 8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BodyId(pub u32);
+
+#[derive(Debug, Clone, Default)]
+pub struct World {
+    pub config: WorldConfig,
+    pub bodies: Vec<RigidBody>,
+    pub tick: u64,
+}
+
+impl World {
+    pub fn new(config: WorldConfig) -> Self {
+        Self {
+            config,
+            bodies: Vec::new(),
+            tick: 0,
+        }
+    }
+
+    pub fn spawn(&mut self, body: RigidBody) -> BodyId {
+        let id = BodyId(self.bodies.len() as u32);
+        self.bodies.push(body);
+        id
+    }
+
+    pub fn body(&self, id: BodyId) -> &RigidBody {
+        &self.bodies[id.0 as usize]
+    }
+
+    pub fn body_mut(&mut self, id: BodyId) -> &mut RigidBody {
+        &mut self.bodies[id.0 as usize]
+    }
+
+    /// Simulated seconds since the world started.
+    pub fn time(&self) -> f64 {
+        self.tick as f64 * self.config.timestep as f64
+    }
+
+    /// Advances one fixed tick. Forces and torques set before the call act for
+    /// this tick only and are cleared afterwards.
+    pub fn step(&mut self) {
+        let WorldConfig {
+            gravity,
+            timestep,
+            integrator,
+            ..
+        } = self.config;
+        for body in &mut self.bodies {
+            body.prev_position = body.position;
+            body.prev_orientation = body.orientation;
+            integrate(body, integrator, gravity, timestep);
+            body.force = Vec3::ZERO;
+            body.torque = Vec3::ZERO;
+        }
+        self.tick += 1;
+    }
+}
