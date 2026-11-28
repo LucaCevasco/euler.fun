@@ -1,0 +1,406 @@
+# Euler MVP plan
+
+Euler is a from-scratch Rust physics engine with a 3D sandbox, specified in `docs/SPEC.md`. This plan delivers the MVP, spec phases 0 to 4, ending in the Gravity Net preset. A heavy sphere falls onto a pinned cloth, deforms it, rebounds, and can tear it.
+The rule the program enforces is that no unit lands on how it looks. Each unit lands on headless physical tests with analytic predicates, plus scripted runs of the real binary.
+One design call reorders the spec. A single XPBD solver handles rigid contacts, joints, and cloth from E1 on, so two-way cloth coupling in E4 needs no solver rewrite. Appendix B has the reasoning.
+Units in order are E0, E1, E2, E3, E4. Each depends on the one before it.
+
+## How to read this
+
+One box is one unit of work. Every box names the evidence that checks it. A nested box is a sub-step of the box above it. Check a box only when its evidence exists, a file, a log line, a screenshot, a test run, or a SHA. The body is a how-to. The appendices explain and record.
+
+The program runs `pstack/skills/poteto-mode/playbooks/autopilot-stack.md`, because the units are sequenced and coupled and the operator lands them. Every unit stops at stack-ready. The operator reviews and merges each branch into `main` bottom-up. E2, E3, and E4 are review-gated.
+
+This plan wins where it differs from `docs/SPEC.md`. The deltas are these. XPBD arrives in E1 instead of phase 3, and tearing arrives in E4 instead of phase 5. `RigidBody` gains `prev_position` and `prev_orientation`, and `inverse_inertia_local` is a principal-axis `Vec3` instead of a `Mat3`. Solver defaults wait on the E1 prototype instead of the spec's 2 substeps and 8 iterations. Scene files store the tick rate in Hz instead of a `timestep` float.
+
+The repository is local with no remote yet, so a unit is a branch (`e0-foundation` and so on), not a forge PR. Each branch is based on the one before it. If the operator adds a GitHub remote, each branch becomes a PR with the same section as its body.
+
+Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+## Program checklist
+
+### Arm the program
+
+- [ ] State the protocol and this plan to the operator, then stop. Start execution only on the operator's explicit go.
+- [ ] Read these at program start. Re-read them at every tick.
+  - [ ] Skipped in Claude Code. Reads of `git show origin/main:<path>` need a remote and there is none. Read the local plugin copies under `~/.claude/plugins/cache/cursor-plugins/pstack/0.15.30/` instead.
+  - [ ] `skills/poteto-mode/playbooks/autopilot-stack.md` and `skills/poteto-mode/playbooks/autopilot-full.md`
+  - [ ] `skills/swarm/SKILL.md`
+  - [ ] `skills/poteto-mode/playbooks/opening-a-pr.md`
+  - [ ] `docs/SPEC.md` in this repository, sections 4 to 7, 12, and 13
+- [ ] On the operator's go, arm the audit tick as `/loop 1h` with the tick prompt below, but only if the operator steps away. In an attended session the operator is the audit.
+- [ ] Use this tick prompt, verbatim. "Re-read the execution playbook. Audit the operation against it and fix drift in this tick. Probe every active lane and judge progress by side effects only. Stand down a stuck lane and dispatch its replacement now. Then post a short status message to the operator in chat only when the audit found a tracked change that no earlier status message reported, such as a branch opened, a code-ready head, a round launched or closed, a verdict, a merge, a stuck agent and the action taken, a blocker added or cleared, or a decision only the operator can make. Name every such change and nothing else. If the audit found none, end the turn with no reply text. Either way, log this tick's row in your decision trail."
+- [ ] On the operator's hold or stand-down, send every owner a zero-writes order at once.
+
+### Spawn owners
+
+- [ ] Spawn one fresh `pstack:poteto-agent` owner per unit, with this plan section, `docs/SPEC.md`, and the parent branch tip in its brief.
+- [ ] Follow this dependency graph. Each unit branches from the tip of the unit before it.
+  - [ ] E0 is first and branches from `main`.
+  - [ ] E1 after E0. E2 after E1. E3 after E2. E4 after E3.
+- [ ] Hold the file boundaries.
+  - [ ] `crates/physics-core/**` never imports `renderer`, `sandbox`, `wgpu`, `winit`, or `egui`. Check with `cargo tree -p physics-core` in every unit.
+  - [ ] `crates/presets/**` builds scenes only through the public `physics-core` API and holds no physics of its own.
+- [ ] Hold the review gate. E2, E3, and E4 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
+
+### PR mechanics, for every PR
+
+- [ ] Resolve the forge once. There is no remote, so every unit is a local branch. Skipped in Claude Code. `gh pr create` and `origin pr` until the operator adds a remote.
+- [ ] Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` before each stack-ready report.
+- [ ] Run `/deslop` before each commit and `/no-comments` before review, from their local skill files.
+- [ ] Skipped in Claude Code. Bugbot triage. No forge, so no Bugbot.
+- [ ] Rebase onto the parent branch tip before the stack-ready report. Only the root rebases the chain.
+
+### Verdict and merge, for every PR
+
+- [ ] A full swarm runs once, at the stack-ready head, per `skills/swarm/SKILL.md`. One gates lane runs the commands in PR mechanics. The live lanes come from the unit's **Verify, live** block, the perf lane from its **Verify, perf** block, and two audit lanes read the diff and the receipts and distrust the report. Audit lane one checks the physics against `docs/SPEC.md`. Audit lane two checks the crate boundary and allocation-free ticks.
+- [ ] Clean only when every lane is `PASS`. Findings go back to a fresh owner with consolidated scope.
+- [ ] The root appends the clean branch to the chain. The operator merges bottom-up with `git merge --ff-only`. A rebase that leaves `git patch-id` unchanged keeps its verdict.
+
+### Boot recipe, for every live lane
+
+Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VMs, so lanes run in sequence through one script, not on separate machines.
+
+- [ ] `git checkout <head SHA>` in a fresh worktree.
+- [ ] Headless units (E0, E1) run `cargo run --release -p physics-core --example <scenario> -- --telemetry <out.json>`. Ready means the process exits 0.
+- [ ] Visual units (E2 on) run `cargo run --release -p sandbox -- --preset <name> --script <lane.ron> --capture <dir> --telemetry <out.json>`. The sandbox replays the input script, writes PNG frames at the frames the script names, and exits. That script is the control surface, because no control skill drives a native winit window.
+- [ ] Save every screenshot or telemetry artifact to `/tmp/swarm-<unit>/worker-<n>/<slug>` and return the paths with the report.
+
+## Scaffold the workspace and integrate free bodies (E0)
+
+**Depends on.** None.
+
+**Files.**
+
+- [ ] Create `Cargo.toml` as a workspace with members `crates/physics-core`, `crates/renderer`, `crates/sandbox`, `crates/presets`. Only `physics-core` has code in E0, the rest are empty stubs.
+- [ ] Create `crates/physics-core/src/{lib.rs,world.rs,body.rs,integrator.rs,telemetry.rs}`.
+- [ ] Create `crates/physics-core/tests/analytic.rs` and `crates/physics-core/examples/{free_fall.rs,mass_spring.rs}`.
+- [ ] Create `crates/physics-core/benches/step.rs`.
+- [ ] Create `rust-toolchain.toml` pinned to 1.96.0.
+
+**Build.**
+
+- [ ] Data shape first, in `body.rs`. `RigidBody` holds `position`, `orientation`, `prev_position`, `prev_orientation`, `linear_velocity`, `angular_velocity`, `force`, `torque`, `inverse_mass`, `inverse_inertia_local` as a principal-axis `Vec3`, `collider`, `material`, and `body_type`. `BodyType` is `Static`, `Dynamic`, or `Kinematic`, and a static body has zero inverse mass instead of a branch per call site. The `prev_*` fields are there now because the E1 solver derives velocities from them.
+- [ ] `World` in `world.rs` owns `config: WorldConfig`, `bodies: Vec<RigidBody>`, and `tick: u64`, with `spawn(RigidBodyBuilder) -> BodyId` and `step()`. `BodyId` is a newtype index.
+- [ ] `Integrator` in `integrator.rs` is an enum, `ExplicitEuler` or `SemiImplicitEuler`, chosen in `WorldConfig` and switchable at runtime. Rotation integrates the quaternion from angular velocity and renormalizes. The gyroscopic term is applied as in Müller 2020, equation 8.
+- [ ] `FixedStepper` owns the time accumulator, `advance(frame_dt) -> ticks_run`, clamped at `max_ticks_per_frame`, and exposes the interpolation alpha for rendering.
+- [ ] `Telemetry` reports kinetic, potential, and total energy, linear and angular momentum, and tick time. Examples write it as JSON lines.
+
+**You see.**
+
+- [ ] `cargo run --release -p physics-core --example mass_spring -- --dt 0.1` prints final `E/E0` near 7.3 for explicit Euler and inside 0.9 to 1.1 for semi-implicit Euler.
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `tests/analytic.rs` gains `free_fall_matches_discrete_solution`. Height at 1 s matches the semi-implicit closed form `y0 - g t² / 2 - g dt t / 2` within 1e-4 m. The `g dt t / 2` term is the method's exact first-order error, about 0.041 m at dt of 1/120 s. Run `cargo test -p physics-core`.
+- [ ] `free_fall_converges_first_order` halves dt and expects the error against `y0 - g t² / 2` to halve within 1 percent.
+- [ ] `mass_spring_energy` asserts explicit `E/E0` above 5 and semi-implicit `E/E0` inside 0.9 to 1.1 after 20 s at dt of 0.1 s.
+- [ ] `torque_free_spin_conserves_angular_momentum` spins a box with distinct principal moments near the intermediate axis for 10 s. World-frame angular momentum drifts under 1 percent.
+- [ ] `fixed_stepper_is_frame_rate_independent` feeds 1/30, 1/144, and jittered frame times and gets the same state as plain fixed ticks.
+- [ ] `same_input_same_bits` runs one scene twice and compares state bytes for equality.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Four lanes on `inherit-parent` at the PR head, per the boot recipe. E0 has no window, so its surface is the example binaries. Ten lanes would repeat the unit tests.
+
+- [ ] Lane 1. Regression lane against trunk. Trunk is an empty repository, so record that and gate the free fall example at head. Save `free-fall.json`. Pass when the final height matches the discrete closed form within 1e-4 m.
+- [ ] Lane 2. Run the mass spring example at dt of 0.02, 0.1, and 0.2 s. Save `mass-spring.json`. Pass when explicit `E/E0` grows with dt and semi-implicit stays inside 0.8 to 1.2 at every dt.
+- [ ] Lane 3. Run the free fall example twice with the same config. Save `determinism.txt`. Pass when the two telemetry files are byte-identical.
+- [ ] Lane 4. Run the free fall example with a forced 0.5 s frame hitch. Save `hitch.json`. Pass when one frame runs no more than `max_ticks_per_frame` ticks and the run finishes.
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. Mean tick time for 1000 free dynamic bodies. Trunk has no engine, so the metric is an absolute budget for the work the diff adds.
+- [ ] Probe. `cargo bench -p physics-core --bench step`, three runs.
+- [ ] Baseline. Record the E0 number in `docs/perf.md`. Every later unit compares against it.
+- [ ] Rule. Fail above 0.1 ms per tick on the M5.
+
+**Review gate.** None. E0 is not review-gated.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA.
+- [ ] Skipped in Claude Code. Bugbot triage, no forge.
+- [ ] Rebased onto `main` after the verdict, patch-id unchanged.
+- [ ] The operator runs `git merge --ff-only e0-foundation` on `main`.
+
+## Add the XPBD solver and rigid contacts (E1)
+
+**Depends on.** E0.
+
+**Files.**
+
+- [ ] Create `crates/physics-core/src/solver/{mod.rs,constraint.rs,contact.rs,joint.rs}`.
+- [ ] Create `crates/physics-core/src/collision/{mod.rs,broad.rs,narrow.rs}`.
+- [ ] Edit `world.rs` to run the substep loop.
+- [ ] Create `crates/physics-core/tests/contacts.rs` and examples `drop.rs`, `stack.rs`, `pendulum.rs`, `slide.rs`, `crowd.rs`.
+- [ ] Edit `benches/step.rs` with the 1000-sphere scene.
+
+**Build.**
+
+- [ ] Data shape first. `BodyRef` is `Rigid(BodyId)` or `Static`, and E4 adds `Particle(ParticleId)`. `Constraint` is an enum over `Distance`, `Attachment`, and `Contact`. Each variant stores its `BodyRef`s, local anchor points, compliance, and its Lagrange multiplier. One `solve_position` per variant uses the generalized inverse mass `w = 1/m + (r × n)ᵀ I⁻¹ (r × n)`. That formula is what lets cloth particles join the same solver later.
+- [ ] `World::step` runs the spec section 5 pipeline as Müller 2020 algorithm 2. Each substep predicts with semi-implicit Euler, solves positions, derives velocities from `prev_*`, then solves velocities for restitution and dynamic friction.
+- [ ] Broad phase is sweep and prune on AABBs along the axis of largest variance. Narrow phase does sphere-sphere, sphere-plane, sphere-OBB, OBB-plane, and SAT box-box with contact manifolds.
+- [ ] Prototype first. Measure stacking stability at the spec default (2 substeps, 8 iterations) against Müller's choice (20 substeps, 1 iteration), then set the `WorldConfig` default from the result. Record it in Appendix A.
+
+**You see.**
+
+- [ ] `cargo run --release -p physics-core --example stack` prints a 10-box tower settling with max speed under 0.01 m/s after 3 s.
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `tests/contacts.rs` gains `elastic_head_on_swaps_velocities`. Equal spheres at restitution 1 exchange velocities with momentum error under 1e-4 and energy error under 1 percent. Run `cargo test -p physics-core`.
+- [ ] `inelastic_loses_expected_energy` checks the post-impact energy against `e²` of the normal kinetic energy, within 2 percent.
+- [ ] `bounce_apex_ratio` drops a sphere at restitution 0.6 and expects the apex ratio near 0.36, within 5 percent.
+- [ ] `friction_stopping_distance` slides a box at μ of 0.3 and expects `v² / (2 μ g)` within 5 percent.
+- [ ] `pendulum_small_angle_period` checks `2π √(L/g)` within 1 percent.
+- [ ] `tower_settles` checks 10 boxes for under 0.01 m/s and under 1 cm of top drift after 3 s.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Six lanes on `inherit-parent` at the PR head, per the boot recipe. The surface is still the example binaries.
+
+- [ ] Lane 1. Regression lane against trunk. Run the free fall example on E0 and on E1. Save `free-fall-regression.json`. The substep loop changes the step size, so the two runs differ by design. Pass when each matches the discrete closed form at its own step size `h = dt / substeps` within 1e-4 m.
+- [ ] Lane 2. Run `drop` at restitution 0, 0.6, and 1. Save `drop.json`. Pass when apex ratios are near 0, 0.36, and 1 within 5 percent.
+- [ ] Lane 3. Run `stack` for 30 s. Save `stack.json`. Pass when the tower stays standing and its max speed stays under 0.01 m/s from 3 s on.
+- [ ] Lane 4. Run `slide` at μ of 0, 0.3, and 0.8. Save `slide.json`. Pass when stopping distances match the analytic value within 5 percent and μ of 0 never stops.
+- [ ] Lane 5. Run `pendulum` at 5 and 60 degrees. Save `pendulum.json`. Pass when the 5 degree period is within 1 percent of `2π √(L/g)` and the 60 degree period is longer.
+- [ ] Lane 6. Run `crowd`, 1000 spheres in a box, for 10 s. Save `crowd.json`. Pass when no sphere ends below the floor or outside the walls.
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. Mean tick time for the 1000-sphere `crowd` scene, plus the E0 free-body bench.
+- [ ] Probe. `cargo bench -p physics-core --bench step` on E0 and on E1, interleaved three times each.
+- [ ] Baseline. Record the E0 free-body number first.
+- [ ] Rule. The free-body bench regresses no more than 5 percent against E0. The crowd scene fails above 4 ms per tick, the budget that keeps two 120 Hz ticks inside one 60 FPS frame with room to render.
+
+**Review gate.** None. E1 is not review-gated.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA.
+- [ ] Skipped in Claude Code. Bugbot triage, no forge.
+- [ ] Rebased onto `e0-foundation` after the verdict, patch-id unchanged.
+- [ ] The operator merges `e1-solver` into `main` with `--ff-only` after E0.
+
+## Build the visual sandbox (E2)
+
+**Depends on.** E1.
+
+**Files.**
+
+- [ ] Create `crates/renderer/src/{lib.rs,camera.rs,mesh.rs,pipeline.rs,debug_draw.rs}` and `assets/shaders/{lit.wgsl,lines.wgsl}`.
+- [ ] Create `crates/sandbox/src/{main.rs,app.rs,inspector.rs,script.rs,capture.rs}`.
+- [ ] Create `crates/presets/src/{lib.rs,falling_spheres.rs}`.
+- [ ] Create `crates/sandbox/scripts/*.ron`, one per live lane.
+
+**Build.**
+
+- [ ] The renderer reads one immutable `Snapshot` per frame from `physics-core` and interpolates with the stepper's alpha. It never holds a mutable world.
+- [ ] `sandbox` runs winit, wgpu, and egui. It has an orbital camera, a preset list, an inspector for world and body parameters, play, pause, step, reset, and time scale, plus debug draw toggles for AABBs, contacts, normals, and wireframe.
+- [ ] `script.rs` replays a RON list of timed `UiCommand`s (pause, step, set a parameter, camera orbit, toggle, capture, quit). The inspector emits the same `UiCommand`s, so a scripted run and a hand run take one code path.
+- [ ] `capture.rs` reads the swapchain frame back to PNG at the frames the script names. `--telemetry` writes JSON lines each tick.
+
+**You see.**
+
+- [ ] `cargo run --release -p sandbox -- --preset falling-spheres` opens a dark window where spheres fall and rest on a grid floor, with an FPS and Hz overlay.
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `crates/sandbox/tests/script.rs` gains `script_replay_matches_direct_api`. A scripted pause, three steps, and a resume reach the same world state as the same calls on `World`. Run `cargo test --workspace`.
+- [ ] `crates/renderer/tests/camera.rs` gains `orbit_keeps_target_distance`.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
+
+- [ ] Lane 1. Regression lane against trunk. Run the falling spheres scene headless on E1 and through the sandbox on E2. Save `regression.json`. Pass when the physics telemetry is byte-identical, since rendering must not change physics.
+- [ ] Lane 2. Run `boot.ron` and capture frame 240. Save `boot.png`. Pass when the frame is not uniform and every sphere rests on the floor in telemetry.
+- [ ] Lane 3. Run `pause.ron`, which pauses for 60 frames. Save `pause.png`. Pass when the tick count does not change during the pause.
+- [ ] Lane 4. Run `step.ron`, which pauses and steps three times. Save `step.png`. Pass when the tick count rises by exactly three.
+- [ ] Lane 5. Run `reset.ron`. Save `reset.png`. Pass when the state after reset equals the initial snapshot byte for byte.
+- [ ] Lane 6. Run `gravity-zero.ron`, which sets gravity to 0 mid-fall. Save `gravity-zero.png`. Pass when vertical velocity stays constant after the change.
+- [ ] Lane 7. Run `time-scale.ron` at 0.25. Save `time-scale.png`. Pass when simulated time per wall second is 0.25 within 2 percent.
+- [ ] Lane 8. Run `debug-draw.ron`, which toggles contacts and AABBs. Save `debug-on.png` and `debug-off.png`. Pass when the two frames differ by more than 1 percent of pixels and the physics telemetry is identical.
+- [ ] Lane 9. Run `orbit.ron`, which orbits the camera 90 degrees. Save `orbit.png`. Pass when the frame differs from `boot.png` and the physics telemetry is identical.
+- [ ] Lane 10. Run `crowd.ron` with 1000 spheres. Save `crowd.png`. Pass when p95 frame time in telemetry stays under 16.7 ms.
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. Physics tick time for `crowd` at E1 and E2, and p95 frame time for the sandbox with 1000 spheres at E2.
+- [ ] Probe. `cargo bench -p physics-core --bench step` on E1 and E2, interleaved three times each, then lane 10's telemetry.
+- [ ] Baseline. Record the E1 crowd tick first.
+- [ ] Rule. The tick regresses no more than 5 percent against E1. Frame p95 fails above 16.7 ms.
+
+**Review gate.** The operator reviews before merge.
+
+- [ ] Copy the screenshots from lanes 2, 8, and 9 into `docs/review/e2-review-<slug>.png`.
+- [ ] Record a 30 to 60 second video of the sandbox with `screencapture -v`. Save it as `docs/review/e2-review.mov`.
+- [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA.
+- [ ] Skipped in Claude Code. Bugbot triage, no forge.
+- [ ] Rebased onto `e1-solver` after the verdict, patch-id unchanged.
+- [ ] The operator merges `e2-sandbox` into `main` with `--ff-only` after E1.
+
+## Add joints, mouse grab, presets, and scene files (E3)
+
+**Depends on.** E2.
+
+**Files.**
+
+- [ ] Edit `crates/physics-core/src/solver/joint.rs` to add the `Spring` and `Grab` constraints.
+- [ ] Create `crates/physics-core/src/scene.rs` with serde types for scene files.
+- [ ] Create `crates/presets/src/{chaos_theory.rs,newtons_cradle.rs}` and `assets/scenes/{chaos-theory,newtons-cradle,falling-spheres}.json`.
+- [ ] Edit `crates/sandbox/src/app.rs` for `--scene <path>` and mouse grab.
+
+**Build.**
+
+- [ ] `Spring` is a `Distance` constraint whose compliance is `1/k`, so it is a constructor and not a new solver path.
+- [ ] `Grab` is a temporary `Attachment` from a picked body point to the cursor ray, created on mouse down and removed on release.
+- [ ] `Scene` matches the spec section 12 JSON with a `version` field, parsed and validated at load. A bad file returns an error naming the field, and the sandbox shows it instead of crashing.
+- [ ] Every preset is a `Scene` value. The sandbox loads presets and files through one path.
+- [ ] `assets/scenes/*.json` are generated by serializing the preset `Scene` values, never written by hand, and the world block stores `tickRateHz` instead of `timestep`. The spec's `0.008333333` parses to a different f32 than `1.0 / 120.0`, which would break byte-identical lanes.
+
+**You see.**
+
+- [ ] The Chaos Theory preset shows two double pendulums 1e-6 rad apart whose trails split after a few seconds.
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `tests/joints.rs` gains `spring_period_matches_k`, which checks `2π √(m/k)` within 2 percent. Run `cargo test --workspace`.
+- [ ] `tests/scene.rs` gains `scene_round_trip`, where load, save, and reload give an identical world hash, and `bad_scene_names_field`.
+- [ ] `double_pendulum_energy_bounded` checks total energy drift under 5 percent over 20 s.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
+
+- [ ] Lane 1. Regression lane against trunk. Run E2's `boot.ron` on E2 and on E3. Save `regression.png`. Pass when the physics telemetry is byte-identical.
+- [ ] Lane 2. Run the Chaos Theory preset for 20 s. Save `chaos.png`. Pass when the angle gap between the twin pendulums passes 0.1 rad and each energy drift stays under 5 percent.
+- [ ] Lane 3. Run the Newton's Cradle preset, built with 1 mm gaps between balls, with one ball pulled back. Save `cradle.png`. Pass when the far ball leaves with at least 90 percent of the striker's speed and the middle balls barely move.
+- [ ] Lane 4. Run a spring scene at three stiffness values. Save `spring.png`. Pass when the periods match `2π √(m/k)` within 2 percent.
+- [ ] Lane 5. Run `--scene assets/scenes/falling-spheres.json`. Save `scene-file.png`. Pass when the telemetry matches the built-in preset byte for byte.
+- [ ] Lane 6. Run `--scene` on a file with a missing `radius`. Save `bad-scene.png`. Pass when the sandbox shows an error naming `radius` and keeps running.
+- [ ] Lane 7. Run `grab.ron`, which grabs a sphere, lifts it 1 m, and releases it. Save `grab.png`. Pass when the sphere follows within 5 cm while held and falls freely after release.
+- [ ] Lane 8. Run `compliance-live.ron`, which edits a spring's compliance in the inspector mid-run. Save `compliance.png`. Pass when the oscillation period changes to the new analytic value.
+- [ ] Lane 9. Run the energy panel on the pendulum scene. Save `energy-panel.png`. Pass when the on-screen drift equals the telemetry drift.
+- [ ] Lane 10. Run a save from the sandbox, then reload the saved file. Save `save-reload.png`. Pass when the world hash is unchanged.
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. Crowd tick time at E2 and E3, and scene load time for the largest preset file at E3.
+- [ ] Probe. `cargo bench -p physics-core --bench step` on E2 and E3, interleaved three times each, plus a `scene_load` bench at E3.
+- [ ] Baseline. Record the E2 crowd tick first.
+- [ ] Rule. The tick regresses no more than 5 percent. Scene load fails above 50 ms.
+
+**Review gate.** The operator reviews before merge.
+
+- [ ] Copy the screenshots from lanes 2, 3, and 7 into `docs/review/e3-review-<slug>.png`.
+- [ ] Record a 30 to 60 second video of Chaos Theory, Newton's Cradle, and a mouse grab with `screencapture -v`. Save it as `docs/review/e3-review.mov`.
+- [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA.
+- [ ] Skipped in Claude Code. Bugbot triage, no forge.
+- [ ] Rebased onto `e2-sandbox` after the verdict, patch-id unchanged.
+- [ ] The operator merges `e3-joints` into `main` with `--ff-only` after E2.
+
+## Simulate cloth and ship Gravity Net (E4)
+
+**Depends on.** E3.
+
+**Files.**
+
+- [ ] Create `crates/physics-core/src/cloth.rs`.
+- [ ] Edit `crates/physics-core/src/solver/constraint.rs` to add `BodyRef::Particle` and the `Bending` variant.
+- [ ] Edit `crates/physics-core/src/collision/narrow.rs` for particle-sphere and particle-OBB contacts.
+- [ ] Create `crates/presets/src/gravity_net.rs`, `assets/scenes/gravity-net.json`, and `crates/physics-core/tests/cloth.rs`.
+- [ ] Edit `crates/renderer/src/mesh.rs` to upload a dynamic cloth mesh each frame.
+
+**Build.**
+
+- [ ] `Cloth` from spec section 7 keeps particles in `World.particles` as one contiguous `Vec<Particle>`, and each cloth holds an index range. Constraints point at particles through `BodyRef::Particle`, so they join the E1 solver with no second loop.
+- [ ] `ClothBuilder::grid(n, m)` emits structural, shear, and bending constraints, each with its own compliance from `ClothMaterial`. Pins are particles with zero inverse mass.
+- [ ] Particle contacts with rigid bodies are `Contact` constraints between `Particle` and `Rigid`. The rigid side gets the reaction through the generalized inverse mass, which is two-way coupling with rotation. One-way coupling is a flag that gives the rigid side zero inverse mass in that constraint.
+- [ ] Tearing removes a structural constraint when `λ / h²` passes `tear_threshold`. The spec puts tearing in phase 5, but Gravity Net needs it and XPBD already computes the force.
+
+**You see.**
+
+- [ ] `cargo run --release -p sandbox -- --preset gravity-net` drops a 4 kg sphere on a 40 by 40 cloth pinned at the corners. The cloth sags, the sphere rebounds and settles, and a heavier sphere tears through.
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `tests/cloth.rs` gains `pins_carry_cloth_weight`. Pin reactions sum to the cloth weight within 2 percent at rest. Run `cargo test --workspace`.
+- [ ] `coupling_conserves_momentum` checks that, during impact, the sphere's momentum loss equals the cloth's gain plus the pin impulse within 5 percent.
+- [ ] `sag_grows_with_mass` checks that sag depth rises strictly for 1, 4, and 16 kg spheres.
+- [ ] `no_tunneling_at_drop_speed` drops the sphere from 5 m and checks that no particle passes inside the sphere by more than 1 cm.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
+
+- [ ] Lane 1. Regression lane against trunk. Run E3's Chaos Theory and Newton's Cradle lanes on E3 and on E4. Save `regression.png`. Pass when the physics telemetry is byte-identical.
+- [ ] Lane 2. Run a cloth hanging from two corners. Save `hang.png`. Pass when pin reactions sum to the cloth weight within 2 percent.
+- [ ] Lane 3. Run Gravity Net with the 4 kg sphere. Save `gravity-net.png`. Pass when the sphere ends above the cloth with no particle inside it.
+- [ ] Lane 4. Run Gravity Net at 1, 4, and 16 kg. Save `sag.png`. Pass when sag depth rises with mass.
+- [ ] Lane 5. Run Gravity Net with low stretch compliance. Save `rebound.png`. Pass when the sphere's vertical velocity turns positive after first contact.
+- [ ] Lane 6. Run Gravity Net with a 200 kg sphere and tearing on. Save `tear.png`. Pass when constraints break and the sphere ends below the cloth plane.
+- [ ] Lane 7. Run Gravity Net with one-way coupling. Save `one-way.png`. Pass when the sphere's trajectory matches free fall to the floor while the cloth still deforms.
+- [ ] Lane 8. Drop a rotated box on the cloth. Save `box-on-cloth.png`. Pass when the box comes to rest on the cloth and its angular velocity decays to under 0.01 rad/s.
+- [ ] Lane 9. Run `stiffness-live.ron`, which lowers stretch stiffness in the inspector mid-run. Save `stiffness.png`. Pass when the sag deepens within one second of the change.
+- [ ] Lane 10. Run an 80 by 80 cloth with a sphere. Save `cloth-80.png`. Pass when p95 frame time stays under 16.7 ms.
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. Crowd tick time at E3 and E4, plus tick time for an 80 by 80 cloth with one sphere at E4.
+- [ ] Probe. `cargo bench -p physics-core --bench step` on E3 and E4, interleaved three times each, plus a `cloth_80` bench at E4.
+- [ ] Baseline. Record the E3 crowd tick first.
+- [ ] Rule. The crowd tick regresses no more than 5 percent. The cloth tick fails above 4 ms.
+
+**Review gate.** The operator reviews before merge.
+
+- [ ] Copy the screenshots from lanes 3, 5, and 6 into `docs/review/e4-review-<slug>.png`.
+- [ ] Record a 30 to 60 second video of Gravity Net at 4 kg and at 200 kg with `screencapture -v`. Save it as `docs/review/e4-review.mov`.
+- [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA.
+- [ ] Skipped in Claude Code. Bugbot triage, no forge.
+- [ ] Rebased onto `e3-joints` after the verdict, patch-id unchanged.
+- [ ] The operator merges `e4-cloth` into `main` with `--ff-only` after E3.
+
+## Close the program
+
+- [ ] Every box above is checked with its evidence.
+- [ ] Reply to the operator with the report `autopilot-stack.md` names, with the stack root and tip, one verdict line per unit, and anything parked with its reason.
+
+## Appendix A. Prototype evidence
+
+No prototype has run yet. Two questions stay open and each is settled inside its unit.
+
+- Solver defaults. The spec says 2 substeps and 8 iterations. Müller 2020 reports better stacking and energy behavior with many substeps and one iteration. E1 measures both on the `stack` and `pendulum` scenes and sets the default from the result.
+- Newton's Cradle. A Gauss-Seidel position solver spreads the striker's momentum over touching balls instead of passing it to the far ball. E3 tries 1 mm gaps first and records whether lane 3 passes without them.
+- Readback cost. Whether PNG capture from the swapchain stalls the frame enough to break lane 10's frame budget. E2 measures capture-on and capture-off frame times.
+
+## Appendix B. Alternatives rejected
+
+| Option | Why it lost |
+|---|---|
+| Sequential impulses for rigid bodies in E1, XPBD only for cloth | Two-way cloth coupling needs constraints shared by particles and rigid degrees of freedom. Two solvers means coupling by alternation, which jitters, or rewriting the contact solver in phase 4. The spec pipeline in section 5 (predict, solve positions, rebuild velocities, then restitution and friction) is already the XPBD rigid body algorithm, so choosing it costs nothing now. |
+| Strict Eulerian engine from day one | The original idea said "eulerian physics for rigid bodies". Rigid bodies are naturally Lagrangian, and Eulerian grids model fluids. The spec keeps a grid solver for phase 6 behind the same world, and that is the default this plan applies. |
+| Spec phase order with XPBD arriving in phase 3 | Joints come free once the solver exists, so the pendulum test and the distance constraint move into E1 and phase 3 shrinks to presets and scene files in E3. |
+| Mass-spring cloth | Stiffness depends on timestep and iteration count, and stiff cloth explodes. XPBD compliance fixes both. |
+| Ten lanes for E0 and E1 | Those units have no interactive surface. Extra lanes would rerun the unit tests under another name. |
+
+## Appendix C. Risks
+
+- No control skill drives a native window (E2 to E4). The `--script` replay and `--capture` readback are the control surface. The owner watches that the scripted path and the hand path stay one code path, which E2's `script_replay_matches_direct_api` guards.
+- `screencapture -v` needs the macOS Screen Recording permission for the terminal (E2 to E4). The owner asks the operator to grant it before the first review gate. `ffmpeg` is not installed, so videos ship as `.mov`.
+- Byte-identical regression lanes assume deterministic f32 math on one machine (E1 to E4). Any parallel reduction or hash-ordered iteration breaks them. The owner keeps the tick single-threaded and iterates in index order, as the spec requires for the MVP.
+- XPBD friction at low substep counts can creep on slopes and in stacks (E1, E4). The owner watches lanes 3 and 4 of E1 and E4's lane 8.
+- wgpu, winit, and egui change APIs between releases (E2). The owner pins exact versions in `Cargo.lock` and picks an egui release whose `egui-wgpu` matches the wgpu version.
+
+## Appendix D. Links and reading list
+
+- `docs/SPEC.md`, the full technical spec this plan delivers.
+- Macklin, Müller, Chentanez. XPBD. Read before E1.
+- Müller et al. 2020, Detailed Rigid Body Simulation with Extended Position Based Dynamics. Read before E1 and E4. Algorithm 2 is the E1 step loop.
+- Glenn Fiedler, Integration Basics and Fix Your Timestep. Read before E0.
+- Learn wgpu. Read before E2.
+- E1 and E4 get `skills/how/SKILL.md` before design and `skills/interrogate/SKILL.md` before stack-ready, since the solver is the contested core.
+- The decision trail lives in `docs/trail.md` per `skills/show-me-your-work/SKILL.md`.
