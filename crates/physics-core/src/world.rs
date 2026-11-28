@@ -83,3 +83,36 @@ impl World {
         self.tick += 1;
     }
 }
+
+/// Decouples frame time from the fixed physics tick.
+#[derive(Debug, Clone, Default)]
+pub struct FixedStepper {
+    accumulator: f64,
+}
+
+impl FixedStepper {
+    /// Runs as many fixed ticks as the elapsed frame time covers, at most
+    /// `max_ticks_per_frame`. Time past the clamp is dropped so a long hitch
+    /// cannot snowball into ever longer frames.
+    pub fn advance(&mut self, world: &mut World, frame_dt: f32) -> u32 {
+        let dt = world.config.timestep as f64;
+        let max_ticks = world.config.max_ticks_per_frame;
+        self.accumulator += frame_dt as f64;
+        let mut ticks = 0;
+        while self.accumulator >= dt && ticks < max_ticks {
+            world.step();
+            self.accumulator -= dt;
+            ticks += 1;
+        }
+        if self.accumulator >= dt {
+            self.accumulator %= dt;
+        }
+        ticks
+    }
+
+    /// Fraction of a tick left in the accumulator, for blending the previous
+    /// and current transforms when rendering.
+    pub fn alpha(&self, timestep: f32) -> f32 {
+        (self.accumulator / timestep as f64) as f32
+    }
+}
