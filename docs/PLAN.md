@@ -72,54 +72,54 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 **Files.**
 
-- [ ] Create `Cargo.toml` as a workspace with members `crates/physics-core`, `crates/renderer`, `crates/sandbox`, `crates/presets`. Only `physics-core` has code in E0, the rest are empty stubs.
-- [ ] Create `crates/physics-core/src/{lib.rs,world.rs,body.rs,integrator.rs,telemetry.rs}`.
-- [ ] Create `crates/physics-core/tests/analytic.rs` and `crates/physics-core/examples/{free_fall.rs,mass_spring.rs}`.
-- [ ] Create `crates/physics-core/benches/step.rs`.
-- [ ] Create `rust-toolchain.toml` pinned to 1.96.0.
+- [x] Create `Cargo.toml` as a workspace with members `crates/physics-core`, `crates/renderer`, `crates/sandbox`, `crates/presets`. Only `physics-core` has code in E0, the rest are empty stubs.
+- [x] Create `crates/physics-core/src/{lib.rs,world.rs,body.rs,integrator.rs,telemetry.rs}`.
+- [x] Create `crates/physics-core/tests/analytic.rs` and `crates/physics-core/examples/{free_fall.rs,mass_spring.rs}`.
+- [x] Create `crates/physics-core/benches/step.rs`.
+- [x] Create `rust-toolchain.toml` pinned to 1.96.0.
 
 **Build.**
 
-- [ ] Data shape first, in `body.rs`. `RigidBody` holds `position`, `orientation`, `prev_position`, `prev_orientation`, `linear_velocity`, `angular_velocity`, `force`, `torque`, `inverse_mass`, `inverse_inertia_local` as a principal-axis `Vec3`, `collider`, `material`, and `body_type`. `BodyType` is `Static`, `Dynamic`, or `Kinematic`, and a static body has zero inverse mass instead of a branch per call site. The `prev_*` fields are there now because the E1 solver derives velocities from them.
-- [ ] `World` in `world.rs` owns `config: WorldConfig`, `bodies: Vec<RigidBody>`, and `tick: u64`, with `spawn(RigidBodyBuilder) -> BodyId` and `step()`. `BodyId` is a newtype index.
-- [ ] `Integrator` in `integrator.rs` is an enum, `ExplicitEuler` or `SemiImplicitEuler`, chosen in `WorldConfig` and switchable at runtime. Rotation integrates the quaternion from angular velocity and renormalizes. The gyroscopic term is applied as in Müller 2020, equation 8.
-- [ ] `FixedStepper` owns the time accumulator, `advance(frame_dt) -> ticks_run`, clamped at `max_ticks_per_frame`, and exposes the interpolation alpha for rendering.
-- [ ] `Telemetry` reports kinetic, potential, and total energy, linear and angular momentum, and tick time. Examples write it as JSON lines.
+- [x] Data shape first, in `body.rs`. `RigidBody` holds `position`, `orientation`, `prev_position`, `prev_orientation`, `linear_velocity`, `angular_velocity`, `force`, `torque`, `inverse_mass`, `inverse_inertia_local` as a principal-axis `Vec3`, `collider`, `material`, and `body_type`. `BodyType` is `Static`, `Dynamic`, or `Kinematic`, and a static body has zero inverse mass instead of a branch per call site. The `prev_*` fields are there now because the E1 solver derives velocities from them.
+- [x] `World` in `world.rs` owns `config: WorldConfig`, `bodies: Vec<RigidBody>`, and `tick: u64`, with `spawn(RigidBodyBuilder) -> BodyId` and `step()`. `BodyId` is a newtype index.
+- [x] `Integrator` in `integrator.rs` is an enum, `ExplicitEuler` or `SemiImplicitEuler`, chosen in `WorldConfig` and switchable at runtime. Rotation integrates the quaternion from angular velocity and renormalizes. The gyroscopic term is applied as in Müller 2020, equation 8.
+- [x] `FixedStepper` owns the time accumulator, `advance(frame_dt) -> ticks_run`, clamped at `max_ticks_per_frame`, and exposes the interpolation alpha for rendering.
+- [x] `Telemetry` reports kinetic, potential, and total energy, linear and angular momentum, and tick time. Examples write it as JSON lines.
 
 **You see.**
 
-- [ ] `cargo run --release -p physics-core --example mass_spring -- --dt 0.1` prints final `E/E0` near 7.3 for explicit Euler and inside 0.9 to 1.1 for semi-implicit Euler.
+- [x] `cargo run --release -p physics-core --example mass_spring -- --dt 0.1` prints final `E/E0` near 7.3 for explicit Euler and inside 0.9 to 1.1 for semi-implicit Euler.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] `tests/analytic.rs` gains `free_fall_matches_discrete_solution`. Height at 1 s matches the semi-implicit closed form `y0 - g t² / 2 - g dt t / 2` within 1e-4 m. The `g dt t / 2` term is the method's exact first-order error, about 0.041 m at dt of 1/120 s. Run `cargo test -p physics-core`.
-- [ ] `free_fall_converges_first_order` halves dt and expects the error against `y0 - g t² / 2` to halve within 1 percent.
-- [ ] `mass_spring_energy` asserts explicit `E/E0` above 5 and semi-implicit `E/E0` inside 0.9 to 1.1 after 20 s at dt of 0.1 s.
-- [ ] `torque_free_spin_conserves_angular_momentum` spins a box with distinct principal moments near the intermediate axis for 10 s. World-frame angular momentum drifts under 1 percent.
-- [ ] `fixed_stepper_is_frame_rate_independent` feeds 1/30, 1/144, and jittered frame times and gets the same state as plain fixed ticks.
-- [ ] `same_input_same_bits` runs one scene twice and compares state bytes for equality.
+- [x] `tests/analytic.rs` gains `free_fall_matches_discrete_solution`. Height at 1 s matches the semi-implicit closed form `y0 - g t² / 2 - g dt t / 2` within 1e-4 m. The `g dt t / 2` term is the method's exact first-order error, about 0.041 m at dt of 1/120 s. Run `cargo test -p physics-core`.
+- [x] `free_fall_converges_first_order` halves dt and expects the error against `y0 - g t² / 2` to halve within 1 percent.
+- [x] `mass_spring_energy` asserts explicit `E/E0` above 5 and semi-implicit `E/E0` inside 0.9 to 1.1 after 20 s at dt of 0.1 s.
+- [x] `torque_free_spin_conserves_angular_momentum` spins a box with distinct principal moments near the intermediate axis for 10 s. World-frame angular momentum drifts under 1 percent.
+- [x] `fixed_stepper_is_frame_rate_independent` feeds 1/30, 1/144, and jittered frame times and gets the same state as plain fixed ticks.
+- [x] `same_input_same_bits` runs one scene twice and compares state bytes for equality.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Four lanes on `inherit-parent` at the PR head, per the boot recipe. E0 has no window, so its surface is the example binaries. Ten lanes would repeat the unit tests.
 
-- [ ] Lane 1. Regression lane against trunk. Trunk is an empty repository, so record that and gate the free fall example at head. Save `free-fall.json`. Pass when the final height matches the discrete closed form within 1e-4 m.
-- [ ] Lane 2. Run the mass spring example at dt of 0.02, 0.1, and 0.2 s. Save `mass-spring.json`. Pass when explicit `E/E0` grows with dt and semi-implicit stays inside 0.8 to 1.2 at every dt.
-- [ ] Lane 3. Run the free fall example twice with the same config. Save `determinism.txt`. Pass when the two telemetry files are byte-identical.
-- [ ] Lane 4. Run the free fall example with a forced 0.5 s frame hitch. Save `hitch.json`. Pass when one frame runs no more than `max_ticks_per_frame` ticks and the run finishes.
+- [x] Lane 1. Regression lane against trunk. Trunk is an empty repository, so record that and gate the free fall example at head. Save `free-fall.json`. Pass when the final height matches the discrete closed form within 1e-4 m.
+- [x] Lane 2. Run the mass spring example at dt of 0.02, 0.1, and 0.2 s. Save `mass-spring.json`. Pass when explicit `E/E0` grows with dt and semi-implicit stays inside 0.8 to 1.2 at every dt.
+- [x] Lane 3. Run the free fall example twice with the same config. Save `determinism.txt`. Pass when the two telemetry files are byte-identical.
+- [x] Lane 4. Run the free fall example with a forced 0.5 s frame hitch. Save `hitch.json`. Pass when one frame runs no more than `max_ticks_per_frame` ticks and the run finishes.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. Mean tick time for 1000 free dynamic bodies. Trunk has no engine, so the metric is an absolute budget for the work the diff adds.
-- [ ] Probe. `cargo bench -p physics-core --bench step`, three runs.
-- [ ] Baseline. Record the E0 number in `docs/perf.md`. Every later unit compares against it.
-- [ ] Rule. Fail above 0.1 ms per tick on the M5.
+- [x] Metric. Mean tick time for 1000 free dynamic bodies. Trunk has no engine, so the metric is an absolute budget for the work the diff adds.
+- [x] Probe. `cargo bench -p physics-core --bench step`, three runs.
+- [x] Baseline. Record the E0 number in `docs/perf.md`. Every later unit compares against it.
+- [x] Rule. Fail above 0.1 ms per tick on the M5.
 
 **Review gate.** None. E0 is not review-gated.
 
 **Merge.**
 
-- [ ] Root's clean verdict at the exact head SHA.
-- [ ] Skipped in Claude Code. Bugbot triage, no forge.
-- [ ] Rebased onto `main` after the verdict, patch-id unchanged.
+- [x] Root's clean verdict at the exact head SHA.
+- [x] Skipped in Claude Code. Bugbot triage, no forge.
+- [x] Rebased onto `main` after the verdict, patch-id unchanged.
 - [ ] The operator runs `git merge --ff-only e0-foundation` on `main`.
 
 ## Add the XPBD solver and rigid contacts (E1)
