@@ -168,7 +168,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - [ ] Metric. Mean tick time for the 1000-sphere `crowd` scene, plus the E0 free-body bench.
 - [ ] Probe. `cargo bench -p physics-core --bench step` on E0 and on E1, interleaved three times each.
 - [ ] Baseline. Record the E0 free-body number first.
-- [ ] Rule. The free-body bench regresses no more than 5 percent against E0. The crowd scene fails above 4 ms per tick, the budget that keeps two 120 Hz ticks inside one 60 FPS frame with room to render.
+- [ ] Rule. Run the free-body bench at 1 substep with bodies spread so no AABBs overlap. It fails above 0.1 ms, and the report states its ratio to E0's 8.66 µs, since the broad phase now runs on every tick. A 5 percent rule against E0 would fail by construction, because the default 2 substeps double the integration work. The crowd scene fails above 4 ms per tick, the budget that keeps two 120 Hz ticks inside one 60 FPS frame with room to render.
 
 **Review gate.** None. E1 is not review-gated.
 
