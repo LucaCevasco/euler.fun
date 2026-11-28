@@ -59,7 +59,6 @@ impl World {
         &mut self.bodies[id.0 as usize]
     }
 
-    /// Simulated seconds since the world started.
     pub fn time(&self) -> f64 {
         self.tick as f64 * self.config.timestep as f64
     }
@@ -84,16 +83,14 @@ impl World {
     }
 }
 
-/// Decouples frame time from the fixed physics tick.
 #[derive(Debug, Clone, Default)]
 pub struct FixedStepper {
     accumulator: f64,
 }
 
 impl FixedStepper {
-    /// Runs as many fixed ticks as the elapsed frame time covers, at most
-    /// `max_ticks_per_frame`. Time past the clamp is dropped so a long hitch
-    /// cannot snowball into ever longer frames.
+    /// Time past `max_ticks_per_frame` is dropped so a long hitch cannot
+    /// snowball into ever longer frames.
     pub fn advance(&mut self, world: &mut World, frame_dt: f32) -> u32 {
         let dt = world.config.timestep as f64;
         let max_ticks = world.config.max_ticks_per_frame;

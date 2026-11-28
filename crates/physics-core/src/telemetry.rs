@@ -3,8 +3,7 @@ use serde::Serialize;
 
 use crate::world::World;
 
-/// One snapshot of the world's conserved quantities. Bodies with zero inverse
-/// mass are excluded because their mass is infinite.
+/// Bodies with zero inverse mass are excluded because their mass is infinite.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Telemetry {
     pub tick: u64,

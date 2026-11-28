@@ -62,7 +62,6 @@ fn free_fall_converges_first_order() {
     assert!((ratio - 2.0).abs() < 0.02, "error ratio {ratio}");
 }
 
-/// Runs k = m = 1, x0 = 1, v0 = 0 for 20 s and returns final E / E0.
 fn spring_energy_ratio(integrator: Integrator, timestep: f32) -> f64 {
     let mut world = World::new(WorldConfig {
         gravity: Vec3::ZERO,
@@ -198,8 +197,6 @@ fn state_bits(world: &World) -> Vec<u32> {
         .collect()
 }
 
-/// Splits `total` seconds into frames from `sizes`, cycling, with the last
-/// frame shortened so the frames sum to `total`.
 fn frames(total: f64, sizes: &[f32]) -> Vec<f32> {
     let mut out = Vec::new();
     let mut elapsed = 0.0;

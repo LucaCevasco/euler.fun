@@ -15,7 +15,6 @@ pub enum Collider {
 }
 
 impl Collider {
-    /// Principal moments of inertia for a solid body of mass `mass`.
     fn principal_inertia(&self, mass: f32) -> Vec3 {
         match *self {
             Collider::Sphere { radius } => Vec3::splat(0.4 * mass * radius * radius),

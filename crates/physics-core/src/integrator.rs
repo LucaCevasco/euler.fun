@@ -4,9 +4,7 @@ use crate::body::{BodyType, RigidBody};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Integrator {
-    /// Advances position with the velocity from the start of the step.
     ExplicitEuler,
-    /// Advances velocity first, then position with the new velocity.
     #[default]
     SemiImplicitEuler,
 }
