@@ -31,17 +31,23 @@ fn height(world: &World) -> f64 {
     world.bodies[0].position.y as f64
 }
 
+/// Semi-implicit Euler at step h takes y_n = y0 - g h^2 n (n + 1) / 2 after n
+/// steps, which is y0 - g t^2 / 2 - g h t / 2 at t = n h. Each tick runs
+/// `substeps` steps, so h = dt / substeps.
 #[test]
 fn free_fall_matches_discrete_solution() {
     let mut world = drop_ball(1.0 / 120.0);
     run_for(&mut world, 1.0);
 
     let g = -world.config.gravity.y as f64;
-    let dt = world.config.timestep as f64;
+    let h = world.substep() as f64;
     let t = world.time();
-    let expected = Y0 as f64 - g * t * t / 2.0 - g * dt * t / 2.0;
+    let expected = Y0 as f64 - g * t * t / 2.0 - g * h * t / 2.0;
     let error = (height(&world) - expected).abs();
-    eprintln!("free fall: tick {} error {error:.3e} m", world.tick);
+    eprintln!(
+        "free fall: tick {} substeps {} error {error:.3e} m",
+        world.tick, world.config.substeps
+    );
     assert_eq!(world.tick, 120);
     assert!(error < 1e-4, "height error {error} m");
 }
@@ -62,10 +68,13 @@ fn free_fall_converges_first_order() {
     assert!((ratio - 2.0).abs() < 0.02, "error ratio {ratio}");
 }
 
+/// One substep per tick, because the spring force is set once per tick and the
+/// (1 + dt^2)^n closed form assumes it is re-evaluated at every step.
 fn spring_energy_ratio(integrator: Integrator, timestep: f32) -> f64 {
     let mut world = World::new(WorldConfig {
         gravity: Vec3::ZERO,
         timestep,
+        substeps: 1,
         integrator,
         ..Default::default()
     });

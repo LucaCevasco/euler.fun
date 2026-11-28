@@ -1,5 +1,6 @@
 //! Drops a sphere from 10 m for one second and checks the height against the
-//! exact semi-implicit Euler solution y_n = y0 - g dt^2 n (n + 1) / 2.
+//! exact semi-implicit Euler solution y_n = y0 - g h^2 n (n + 1) / 2, where
+//! h = dt / substeps and n counts substeps.
 //!
 //! Flags: `--telemetry <path>` writes JSON lines there instead of stdout.
 //! `--hitch` drives 60 Hz frames through `FixedStepper`, with one 0.5 s frame.
@@ -76,14 +77,15 @@ fn main() -> std::io::Result<()> {
     }
     out.flush()?;
 
-    let n = world.tick as f64;
-    let dt = world.config.timestep as f64;
+    let n = world.tick as f64 * world.config.substeps.max(1) as f64;
+    let h = world.substep() as f64;
     let g = -world.config.gravity.y as f64;
-    let discrete = Y0 as f64 - g * dt * dt * n * (n + 1.0) / 2.0;
+    let discrete = Y0 as f64 - g * h * h * n * (n + 1.0) / 2.0;
     let y = world.body(ball).position.y as f64;
     println!(
-        "final tick {} t {:.6} s y {y:.6} m discrete {discrete:.6} m error {:.3e} m",
+        "final tick {} substeps {} t {:.6} s y {y:.6} m discrete {discrete:.6} m error {:.3e} m",
         world.tick,
+        world.config.substeps,
         world.time(),
         (y - discrete).abs()
     );

@@ -1,6 +1,7 @@
 //! Undamped mass on a spring, k = m = 1, x0 = 1, v0 = 0, for 20 s under both
 //! integrators. Explicit Euler gains a factor of 1 + dt^2 in energy per tick.
-//! Semi-implicit Euler keeps it bounded near 1.
+//! Semi-implicit Euler keeps it bounded near 1. The world runs one substep per
+//! tick because the spring force is only updated between ticks.
 //!
 //! Usage: `mass_spring --dt <seconds> [--telemetry <path>] [--timing]`.
 
@@ -50,6 +51,7 @@ fn main() -> std::io::Result<()> {
         let mut world = World::new(WorldConfig {
             gravity: Vec3::ZERO,
             timestep: dt,
+            substeps: 1,
             integrator,
             ..Default::default()
         });

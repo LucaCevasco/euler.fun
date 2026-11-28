@@ -63,19 +63,29 @@ impl World {
         self.tick as f64 * self.config.timestep as f64
     }
 
-    /// Advances one fixed tick. Forces and torques set before the call act for
-    /// this tick only and are cleared afterwards.
+    /// Step size of one solver substep.
+    pub fn substep(&self) -> f32 {
+        self.config.timestep / self.config.substeps.max(1) as f32
+    }
+
+    /// Advances one fixed tick of `substeps` substeps. Forces and torques set
+    /// before the call act for this tick only and are cleared afterwards.
     pub fn step(&mut self) {
         let WorldConfig {
             gravity,
-            timestep,
             integrator,
+            substeps,
             ..
         } = self.config;
+        let h = self.substep();
+        for _ in 0..substeps.max(1) {
+            for body in &mut self.bodies {
+                body.prev_position = body.position;
+                body.prev_orientation = body.orientation;
+                integrate(body, integrator, gravity, h);
+            }
+        }
         for body in &mut self.bodies {
-            body.prev_position = body.position;
-            body.prev_orientation = body.orientation;
-            integrate(body, integrator, gravity, timestep);
             body.force = Vec3::ZERO;
             body.torque = Vec3::ZERO;
         }
