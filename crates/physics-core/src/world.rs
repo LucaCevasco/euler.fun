@@ -1,6 +1,7 @@
 use glam::Vec3;
 
 use crate::body::RigidBody;
+use crate::collision::BroadPhase;
 use crate::integrator::{Integrator, integrate};
 use crate::solver::{Constraint, ConstraintId, solve_substep};
 
@@ -36,6 +37,7 @@ pub struct World {
     pub bodies: Vec<RigidBody>,
     pub constraints: Vec<Constraint>,
     pub tick: u64,
+    broad_phase: BroadPhase,
 }
 
 impl World {
@@ -45,6 +47,7 @@ impl World {
             bodies: Vec::new(),
             constraints: Vec::new(),
             tick: 0,
+            broad_phase: BroadPhase::default(),
         }
     }
 
@@ -62,6 +65,11 @@ impl World {
 
     pub fn constraint(&self, id: ConstraintId) -> &Constraint {
         &self.constraints[id.0 as usize]
+    }
+
+    /// Pairs the broad phase passed to the narrow phase in the last tick.
+    pub fn candidate_pair_count(&self) -> usize {
+        self.broad_phase.pairs().len()
     }
 
     pub fn body(&self, id: BodyId) -> &RigidBody {
@@ -86,12 +94,14 @@ impl World {
     pub fn step(&mut self) {
         let WorldConfig {
             gravity,
+            timestep,
             integrator,
             substeps,
             solver_iterations,
             ..
         } = self.config;
         let h = self.substep();
+        self.broad_phase.update(&self.bodies, gravity, timestep);
         for _ in 0..substeps.max(1) {
             for body in &mut self.bodies {
                 body.prev_position = body.position;

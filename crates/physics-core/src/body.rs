@@ -124,6 +124,15 @@ impl RigidBodyBuilder {
         Self::new(Collider::Box { half_extents })
     }
 
+    /// The static half-space below normal . x = offset, in the body frame.
+    pub fn plane(normal: Vec3, offset: f32) -> Self {
+        Self::new(Collider::Plane {
+            normal: normal.normalize(),
+            offset,
+        })
+        .body_type(BodyType::Static)
+    }
+
     pub fn mass(mut self, mass: f32) -> Self {
         self.mass = mass;
         self
@@ -159,15 +168,20 @@ impl RigidBodyBuilder {
         self
     }
 
+    /// A plane has no finite mass or inertia, so it always builds static.
     pub fn build(self) -> RigidBody {
-        let (inverse_mass, inverse_inertia_local) = match self.body_type {
+        let body_type = match self.collider {
+            Collider::Plane { .. } => BodyType::Static,
+            _ => self.body_type,
+        };
+        let (inverse_mass, inverse_inertia_local) = match body_type {
             BodyType::Dynamic => (
                 1.0 / self.mass,
                 self.collider.principal_inertia(self.mass).recip(),
             ),
             BodyType::Static | BodyType::Kinematic => (0.0, Vec3::ZERO),
         };
-        let (linear_velocity, angular_velocity) = match self.body_type {
+        let (linear_velocity, angular_velocity) = match body_type {
             BodyType::Static => (Vec3::ZERO, Vec3::ZERO),
             BodyType::Dynamic | BodyType::Kinematic => {
                 (self.linear_velocity, self.angular_velocity)
@@ -187,7 +201,7 @@ impl RigidBodyBuilder {
             inverse_inertia_local,
             collider: self.collider,
             material: self.material,
-            body_type: self.body_type,
+            body_type,
         }
     }
 }

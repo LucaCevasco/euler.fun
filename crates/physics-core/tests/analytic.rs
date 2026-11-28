@@ -319,6 +319,11 @@ fn step_does_not_allocate() {
                 .build(),
         );
     }
+    // Warm-up ticks size the broad phase and contact buffers, which then keep
+    // their capacity.
+    for _ in 0..10 {
+        world.step();
+    }
     let mut stepper = FixedStepper::default();
     let before = ALLOCATIONS.with(Cell::get);
     for _ in 0..10 {

@@ -1,4 +1,5 @@
 mod body;
+mod collision;
 mod integrator;
 mod solver;
 mod telemetry;
