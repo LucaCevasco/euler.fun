@@ -192,3 +192,51 @@ fn bounce_apex_ratio() {
     eprintln!("bounce: apex ratio {ratio:.4}, e^2 0.36, error {error:.4}");
     assert!(error < 0.05, "apex ratio {ratio}");
 }
+
+/// A cube launched at `speed` along a floor where both surfaces have
+/// mu_s = mu_d = `mu`. Returns the distance it slides in `seconds`.
+fn slide_distance(mu: f32, speed: f32, seconds: f32) -> f32 {
+    let half = 0.25;
+    let mut world = World::new(WorldConfig::default());
+    world.spawn(
+        RigidBodyBuilder::plane(Vec3::Y, 0.0)
+            .friction(mu, mu)
+            .build(),
+    );
+    let cube = world.spawn(
+        RigidBodyBuilder::cuboid(Vec3::splat(half))
+            .position(Vec3::new(0.0, half, 0.0))
+            .velocity(Vec3::new(speed, 0.0, 0.0))
+            .friction(mu, mu)
+            .build(),
+    );
+    for _ in 0..(seconds / world.config.timestep).round() as u32 {
+        world.step();
+    }
+    world.body(cube).position.x
+}
+
+#[test]
+fn friction_stopping_distance() {
+    let (mu, speed) = (0.3, 3.0);
+    let g = 9.81;
+    let distance = slide_distance(mu, speed, 3.0);
+    let expected = speed * speed / (2.0 * mu * g);
+    let error = (distance / expected - 1.0).abs();
+    eprintln!("friction: slid {distance:.4} m, v^2 / (2 mu g) {expected:.4} m, error {error:.4}");
+    assert!(
+        error < 0.05,
+        "stopping distance {distance} m, expected {expected} m"
+    );
+}
+
+#[test]
+fn frictionless_slide_never_stops() {
+    let (speed, seconds) = (3.0, 3.0);
+    let distance = slide_distance(0.0, speed, seconds);
+    eprintln!("frictionless: slid {distance:.4} m in {seconds} s");
+    assert!(
+        (distance / (speed * seconds) - 1.0).abs() < 1e-3,
+        "slid {distance} m"
+    );
+}
