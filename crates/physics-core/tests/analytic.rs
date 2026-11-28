@@ -115,7 +115,7 @@ fn torque_free_spin_conserves_angular_momentum() {
     // Principal moments 1.6, 4.16, 5.44 kg m^2. Spin about y, the intermediate
     // axis, is unstable, so the box flips during the run. Explicit eq. 8 grows
     // |L| by a first-order error that accrues during the flip and scales with
-    // the spin rate, so this is the slowest spin that still flips within 10 s.
+    // the spin rate. 1.5 rad/s keeps it under 1 percent and still flips in 10 s.
     let id = world.spawn(
         RigidBodyBuilder::cuboid(Vec3::new(1.0, 0.6, 0.2))
             .mass(12.0)
