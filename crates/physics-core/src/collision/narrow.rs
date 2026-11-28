@@ -74,10 +74,14 @@ pub(crate) fn collide(a: &RigidBody, b: &RigidBody) -> Option<Manifold> {
         (Sphere { radius }, Box { half_extents }) => {
             sphere_box(a.position, radius, b.position, b.orientation, half_extents)
         }
-        (Plane { .. }, Sphere { .. }) | (Box { .. }, Sphere { .. }) => {
-            collide(b, a).map(Manifold::flipped)
+        (Box { half_extents }, Plane { normal, offset }) => {
+            let (n, d) = world_plane(b, normal, offset);
+            box_plane(a.position, a.orientation, half_extents, n, d)
         }
-        (Box { .. }, Plane { .. }) | (Plane { .. }, Box { .. }) | (Box { .. }, Box { .. }) => None,
+        (Plane { .. }, Sphere { .. })
+        | (Box { .. }, Sphere { .. })
+        | (Plane { .. }, Box { .. }) => collide(b, a).map(Manifold::flipped),
+        (Box { .. }, Box { .. }) => None,
         (Plane { .. }, Plane { .. }) => None,
     }
 }
@@ -134,6 +138,35 @@ fn sphere_box(c: Vec3, r: f32, position: Vec3, rotation: Quat, half: Vec3) -> Op
         c + r * n,
         position + rotation * surface,
     ))
+}
+
+/// The up to four corners deepest below the plane n . x = d.
+fn box_plane(position: Vec3, rotation: Quat, half: Vec3, n: Vec3, d: f32) -> Option<Manifold> {
+    let mut corners = [(0.0f32, Vec3::ZERO); 8];
+    let mut count = 0;
+    for k in 0..8 {
+        let sign = Vec3::new(
+            if k & 1 == 0 { -1.0 } else { 1.0 },
+            if k & 2 == 0 { -1.0 } else { 1.0 },
+            if k & 4 == 0 { -1.0 } else { 1.0 },
+        );
+        let corner = position + rotation * (sign * half);
+        let height = n.dot(corner) - d;
+        if height <= CONTACT_SLOP {
+            corners[count] = (height, corner);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let corners = &mut corners[..count];
+    corners.sort_unstable_by(|x, y| x.0.total_cmp(&y.0));
+    let mut manifold = Manifold::new(-n);
+    for &(height, corner) in corners.iter().take(4) {
+        manifold.push(corner, corner - height * n);
+    }
+    Some(manifold)
 }
 
 #[cfg(test)]
@@ -200,6 +233,36 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn box_plane_flat_gives_four_corners_and_tilted_gives_one() {
+        let half = Vec3::new(0.5, 0.25, 0.5);
+        let m = box_plane(Vec3::new(0.0, 0.2, 0.0), Quat::IDENTITY, half, Vec3::Y, 0.0).unwrap();
+        assert_eq!(m.points().len(), 4);
+        assert_near(m.normal, -Vec3::Y);
+        for k in 0..4 {
+            assert!((depth(&m, k) - 0.05).abs() < 1e-6);
+            assert!(m.points()[k].b.y.abs() < 1e-6);
+        }
+
+        let tilt = Quat::from_rotation_z(0.3) * Quat::from_rotation_x(0.2);
+        let lowest = (0..8)
+            .map(|k| {
+                let s = Vec3::new(
+                    if k & 1 == 0 { -1.0 } else { 1.0 },
+                    if k & 2 == 0 { -1.0 } else { 1.0 },
+                    if k & 4 == 0 { -1.0 } else { 1.0 },
+                );
+                (tilt * (s * half)).y
+            })
+            .fold(f32::INFINITY, f32::min);
+        let center = Vec3::new(0.0, -lowest - 0.01, 0.0);
+        let m = box_plane(center, tilt, half, Vec3::Y, 0.0).unwrap();
+        assert_eq!(m.points().len(), 1);
+        assert!((depth(&m, 0) - 0.01).abs() < 1e-5);
+
+        assert!(box_plane(Vec3::new(0.0, 0.3, 0.0), Quat::IDENTITY, half, Vec3::Y, 0.0).is_none());
     }
 
     #[test]
