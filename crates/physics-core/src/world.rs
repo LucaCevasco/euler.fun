@@ -2,6 +2,7 @@ use glam::Vec3;
 
 use crate::body::RigidBody;
 use crate::integrator::{Integrator, integrate};
+use crate::solver::{Constraint, ConstraintId, solve_substep};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldConfig {
@@ -33,6 +34,7 @@ pub struct BodyId(pub u32);
 pub struct World {
     pub config: WorldConfig,
     pub bodies: Vec<RigidBody>,
+    pub constraints: Vec<Constraint>,
     pub tick: u64,
 }
 
@@ -41,6 +43,7 @@ impl World {
         Self {
             config,
             bodies: Vec::new(),
+            constraints: Vec::new(),
             tick: 0,
         }
     }
@@ -49,6 +52,16 @@ impl World {
         let id = BodyId(self.bodies.len() as u32);
         self.bodies.push(body);
         id
+    }
+
+    pub fn add_constraint(&mut self, constraint: Constraint) -> ConstraintId {
+        let id = ConstraintId(self.constraints.len() as u32);
+        self.constraints.push(constraint);
+        id
+    }
+
+    pub fn constraint(&self, id: ConstraintId) -> &Constraint {
+        &self.constraints[id.0 as usize]
     }
 
     pub fn body(&self, id: BodyId) -> &RigidBody {
@@ -75,6 +88,7 @@ impl World {
             gravity,
             integrator,
             substeps,
+            solver_iterations,
             ..
         } = self.config;
         let h = self.substep();
@@ -84,6 +98,12 @@ impl World {
                 body.prev_orientation = body.orientation;
                 integrate(body, integrator, gravity, h);
             }
+            solve_substep(
+                &mut self.bodies,
+                &mut self.constraints,
+                solver_iterations,
+                h,
+            );
         }
         for body in &mut self.bodies {
             body.force = Vec3::ZERO;

@@ -1,10 +1,12 @@
 mod body;
 mod integrator;
+mod solver;
 mod telemetry;
 mod world;
 
 pub use body::{BodyType, Collider, PhysicsMaterial, RigidBody, RigidBodyBuilder};
 pub use glam::{Quat, Vec3};
 pub use integrator::Integrator;
+pub use solver::{BodyRef, Constraint, ConstraintId};
 pub use telemetry::Telemetry;
 pub use world::{BodyId, FixedStepper, World, WorldConfig};
