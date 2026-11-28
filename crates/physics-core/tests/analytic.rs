@@ -1,3 +1,6 @@
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
 use physics_core::{
     BodyType, FixedStepper, Integrator, Quat, RigidBodyBuilder, Vec3, World, WorldConfig,
 };
@@ -272,4 +275,50 @@ fn same_input_same_bits() {
         state_bits(&world)
     };
     assert_eq!(run(), run());
+}
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts allocations per thread so parallel tests do not pollute each other.
+struct CountingAllocator;
+
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+#[test]
+fn step_does_not_allocate() {
+    let mut world = mixed_scene();
+    for i in 0..1000 {
+        world.spawn(
+            RigidBodyBuilder::sphere(0.25)
+                .position(Vec3::new(i as f32, 10.0, 0.0))
+                .build(),
+        );
+    }
+    let mut stepper = FixedStepper::default();
+    let before = ALLOCATIONS.with(Cell::get);
+    for _ in 0..10 {
+        world.step();
+        stepper.advance(&mut world, 1.0 / 60.0);
+    }
+    let allocations = ALLOCATIONS.with(Cell::get) - before;
+    assert_eq!(allocations, 0, "step allocated {allocations} times");
 }
