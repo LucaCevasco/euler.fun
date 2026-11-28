@@ -163,6 +163,12 @@ impl RigidBodyBuilder {
         self
     }
 
+    pub fn friction(mut self, static_friction: f32, dynamic_friction: f32) -> Self {
+        self.material.static_friction = static_friction;
+        self.material.dynamic_friction = dynamic_friction;
+        self
+    }
+
     pub fn body_type(mut self, body_type: BodyType) -> Self {
         self.body_type = body_type;
         self

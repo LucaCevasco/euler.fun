@@ -1,6 +1,7 @@
 use glam::{Quat, Vec3};
 
 use crate::body::RigidBody;
+use crate::solver::contact::Contact;
 use crate::solver::joint::solve_point_distance;
 use crate::world::BodyId;
 
@@ -40,6 +41,9 @@ pub enum Constraint {
         compliance: f32,
         lambda: f32,
     },
+    /// Non-penetration with friction and restitution, made by the narrow
+    /// phase each substep. Its multiplier is the normal one.
+    Contact(Contact),
 }
 
 impl Constraint {
@@ -82,12 +86,17 @@ impl Constraint {
     pub fn lambda(&self) -> f32 {
         match *self {
             Self::Distance { lambda, .. } | Self::Attachment { lambda, .. } => lambda,
+            Self::Contact(contact) => contact.lambda_normal,
         }
     }
 
     pub(crate) fn reset_lambda(&mut self) {
         match self {
             Self::Distance { lambda, .. } | Self::Attachment { lambda, .. } => *lambda = 0.0,
+            Self::Contact(contact) => {
+                contact.lambda_normal = 0.0;
+                contact.lambda_tangent = 0.0;
+            }
         }
     }
 
@@ -126,6 +135,15 @@ impl Constraint {
                 lambda,
                 h,
             ),
+            Self::Contact(contact) => contact.solve_position(bodies, h),
+        }
+    }
+
+    /// Joints have no velocity pass yet. Joint damping would go here.
+    pub(crate) fn solve_velocity(&self, bodies: &mut [RigidBody], h: f32, gravity: Vec3) {
+        match self {
+            Self::Distance { .. } | Self::Attachment { .. } => {}
+            Self::Contact(contact) => contact.solve_velocity(bodies, h, gravity),
         }
     }
 }
@@ -137,6 +155,8 @@ impl Constraint {
 pub(crate) struct BodyView {
     pub position: Vec3,
     pub orientation: Quat,
+    pub prev_position: Vec3,
+    pub prev_orientation: Quat,
     pub linear_velocity: Vec3,
     pub angular_velocity: Vec3,
     pub inverse_mass: f32,
@@ -147,6 +167,8 @@ impl BodyView {
     const STATIC: Self = Self {
         position: Vec3::ZERO,
         orientation: Quat::IDENTITY,
+        prev_position: Vec3::ZERO,
+        prev_orientation: Quat::IDENTITY,
         linear_velocity: Vec3::ZERO,
         angular_velocity: Vec3::ZERO,
         inverse_mass: 0.0,
@@ -161,6 +183,8 @@ impl BodyView {
                 Self {
                     position: b.position,
                     orientation: b.orientation,
+                    prev_position: b.prev_position,
+                    prev_orientation: b.prev_orientation,
                     linear_velocity: b.linear_velocity,
                     angular_velocity: b.angular_velocity,
                     inverse_mass: b.inverse_mass,
@@ -199,6 +223,10 @@ impl BodyView {
         self.inverse_mass + rn.dot(self.inverse_inertia_local * rn)
     }
 
+    pub fn point_velocity(&self, r: Vec3) -> Vec3 {
+        self.linear_velocity + self.angular_velocity.cross(r)
+    }
+
     /// Applies positional impulse `p` at offset `r`, Mueller et al. 2020,
     /// eq. 6 and 7. Velocities take the same correction divided by h, which
     /// equals deriving them as (x - x_prev) / h after the solve in exact
@@ -217,6 +245,14 @@ impl BodyView {
         let spin = Quat::from_xyzw(dtheta.x, dtheta.y, dtheta.z, 0.0) * q;
         self.orientation = (q + spin * 0.5).normalize();
         self.angular_velocity += dtheta * inv_h;
+    }
+
+    pub fn apply_velocity_impulse(&mut self, p: Vec3, r: Vec3) {
+        if !self.is_movable() {
+            return;
+        }
+        self.linear_velocity += p * self.inverse_mass;
+        self.angular_velocity += self.inverse_inertia_world(r.cross(p));
     }
 }
 

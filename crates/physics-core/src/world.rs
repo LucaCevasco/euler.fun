@@ -3,7 +3,7 @@ use glam::Vec3;
 use crate::body::RigidBody;
 use crate::collision::BroadPhase;
 use crate::integrator::{Integrator, integrate};
-use crate::solver::{Constraint, ConstraintId, solve_substep};
+use crate::solver::{Constraint, ConstraintId, find_contacts, solve_substep};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldConfig {
@@ -38,6 +38,7 @@ pub struct World {
     pub constraints: Vec<Constraint>,
     pub tick: u64,
     broad_phase: BroadPhase,
+    contacts: Vec<Constraint>,
 }
 
 impl World {
@@ -48,6 +49,7 @@ impl World {
             constraints: Vec::new(),
             tick: 0,
             broad_phase: BroadPhase::default(),
+            contacts: Vec::new(),
         }
     }
 
@@ -70,6 +72,11 @@ impl World {
     /// Pairs the broad phase passed to the narrow phase in the last tick.
     pub fn candidate_pair_count(&self) -> usize {
         self.broad_phase.pairs().len()
+    }
+
+    /// Contact constraints of the last substep, with their multipliers.
+    pub fn contacts(&self) -> &[Constraint] {
+        &self.contacts
     }
 
     pub fn body(&self, id: BodyId) -> &RigidBody {
@@ -108,11 +115,14 @@ impl World {
                 body.prev_orientation = body.orientation;
                 integrate(body, integrator, gravity, h);
             }
+            find_contacts(&self.bodies, self.broad_phase.pairs(), &mut self.contacts);
             solve_substep(
                 &mut self.bodies,
                 &mut self.constraints,
+                &mut self.contacts,
                 solver_iterations,
                 h,
+                gravity,
             );
         }
         for body in &mut self.bodies {

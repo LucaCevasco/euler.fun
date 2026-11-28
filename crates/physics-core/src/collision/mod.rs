@@ -1,6 +1,8 @@
 mod broad;
+mod narrow;
 
 pub(crate) use broad::BroadPhase;
+pub(crate) use narrow::{ContactPoint, collide};
 
 use glam::{Mat3, Vec3};
 
