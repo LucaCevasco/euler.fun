@@ -185,59 +185,59 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 **Files.**
 
-- [ ] Create `crates/renderer/src/{lib.rs,camera.rs,mesh.rs,pipeline.rs,debug_draw.rs}` and `assets/shaders/{lit.wgsl,lines.wgsl}`.
-- [ ] Create `crates/sandbox/src/{main.rs,app.rs,inspector.rs,script.rs,capture.rs}`.
-- [ ] Create `crates/presets/src/{lib.rs,falling_spheres.rs}`.
-- [ ] Create `crates/sandbox/scripts/*.ron`, one per live lane.
+- [x] Create `crates/renderer/src/{lib.rs,camera.rs,mesh.rs,pipeline.rs,debug_draw.rs}` and `assets/shaders/{lit.wgsl,lines.wgsl}`.
+- [x] Create `crates/sandbox/src/{main.rs,app.rs,inspector.rs,script.rs,capture.rs}`.
+- [x] Create `crates/presets/src/{lib.rs,falling_spheres.rs}`.
+- [x] Create `crates/sandbox/scripts/*.ron`, one per live lane.
 
 **Build.**
 
-- [ ] The renderer reads one immutable `Snapshot` per frame from `physics-core` and interpolates with the stepper's alpha. It never holds a mutable world.
-- [ ] `sandbox` runs winit, wgpu, and egui. It has an orbital camera, a preset list, an inspector for world and body parameters, play, pause, step, reset, and time scale, plus debug draw toggles for AABBs, contacts, normals, and wireframe.
-- [ ] `physics-core` exposes read-only contact points and normals from the last substep for debug draw. E1 keeps them private.
-- [ ] `script.rs` replays a RON list of timed `UiCommand`s (pause, step, set a parameter, camera orbit, toggle, capture, quit). The inspector emits the same `UiCommand`s, so a scripted run and a hand run take one code path.
-- [ ] `capture.rs` reads the swapchain frame back to PNG at the frames the script names. `--telemetry` writes JSON lines each tick.
+- [x] The renderer reads one immutable `Snapshot` per frame from `physics-core` and interpolates with the stepper's alpha. It never holds a mutable world.
+- [x] `sandbox` runs winit, wgpu, and egui. It has an orbital camera, a preset list, an inspector for world and body parameters, play, pause, step, reset, and time scale, plus debug draw toggles for AABBs, contacts, normals, and wireframe.
+- [x] `physics-core` exposes read-only contact points and normals from the last substep for debug draw. E1 keeps them private.
+- [x] `script.rs` replays a RON list of timed `UiCommand`s (pause, step, set a parameter, camera orbit, toggle, capture, quit). The inspector emits the same `UiCommand`s, so a scripted run and a hand run take one code path.
+- [x] `capture.rs` reads the swapchain frame back to PNG at the frames the script names. `--telemetry` writes JSON lines each tick.
 
 **You see.**
 
-- [ ] `cargo run --release -p sandbox -- --preset falling-spheres` opens a dark window where spheres fall and rest on a grid floor, with an FPS and Hz overlay.
+- [x] `cargo run --release -p sandbox -- --preset falling-spheres` opens a dark window where spheres fall and rest on a grid floor, with an FPS and Hz overlay.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] `crates/sandbox/tests/script.rs` gains `script_replay_matches_direct_api`. A scripted pause, three steps, and a resume reach the same world state as the same calls on `World`. Run `cargo test --workspace`.
-- [ ] `crates/renderer/tests/camera.rs` gains `orbit_keeps_target_distance`.
+- [x] `crates/sandbox/tests/script.rs` gains `script_replay_matches_direct_api`. A scripted pause, three steps, and a resume reach the same world state as the same calls on `World`. Run `cargo test --workspace`.
+- [x] `crates/renderer/tests/camera.rs` gains `orbit_keeps_target_distance`.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
-- [ ] Lane 1. Regression lane against trunk. Run the falling spheres scene headless on E1 and through the sandbox on E2. Save `regression.json`. Pass when the physics telemetry is byte-identical, since rendering must not change physics.
-- [ ] Lane 2. Run `boot.ron` and capture frame 240. Save `boot.png`. Pass when the frame is not uniform and every sphere rests on the floor in telemetry.
-- [ ] Lane 3. Run `pause.ron`, which pauses for 60 frames. Save `pause.png`. Pass when the tick count does not change during the pause.
-- [ ] Lane 4. Run `step.ron`, which pauses and steps three times. Save `step.png`. Pass when the tick count rises by exactly three.
-- [ ] Lane 5. Run `reset.ron`. Save `reset.png`. Pass when the state after reset equals the initial snapshot byte for byte.
-- [ ] Lane 6. Run `gravity-zero.ron`, which sets gravity to 0 mid-fall. Save `gravity-zero.png`. Pass when vertical velocity stays constant after the change.
-- [ ] Lane 7. Run `time-scale.ron` at 0.25. Save `time-scale.png`. Pass when simulated time per wall second is 0.25 within 2 percent.
-- [ ] Lane 8. Run `debug-draw.ron`, which toggles contacts and AABBs. Save `debug-on.png` and `debug-off.png`. Pass when the two frames differ by more than 1 percent of pixels and the physics telemetry is identical.
-- [ ] Lane 9. Run `orbit.ron`, which orbits the camera 90 degrees. Save `orbit.png`. Pass when the frame differs from `boot.png` and the physics telemetry is identical.
-- [ ] Lane 10. Run `crowd.ron` with 1000 spheres. Save `crowd.png`. Pass when p95 frame time in telemetry stays under 16.7 ms.
+- [x] Lane 1. Regression lane against trunk. Run the falling spheres scene headless on E1 and through the sandbox on E2. Save `regression.json`. Pass when the physics telemetry is byte-identical, since rendering must not change physics.
+- [x] Lane 2. Run `boot.ron` and capture frame 240. Save `boot.png`. Pass when the frame is not uniform and every sphere rests on the floor in telemetry.
+- [x] Lane 3. Run `pause.ron`, which pauses for 60 frames. Save `pause.png`. Pass when the tick count does not change during the pause.
+- [x] Lane 4. Run `step.ron`, which pauses and steps three times. Save `step.png`. Pass when the tick count rises by exactly three.
+- [x] Lane 5. Run `reset.ron`. Save `reset.png`. Pass when the state after reset equals the initial snapshot byte for byte.
+- [x] Lane 6. Run `gravity-zero.ron`, which sets gravity to 0 mid-fall. Save `gravity-zero.png`. Pass when vertical velocity stays constant after the change.
+- [x] Lane 7. Run `time-scale.ron` at 0.25. Save `time-scale.png`. Pass when simulated time per wall second is 0.25 within 2 percent.
+- [x] Lane 8. Run `debug-draw.ron`, which toggles contacts and AABBs. Save `debug-on.png` and `debug-off.png`. Pass when the two frames differ by more than 1 percent of pixels and the physics telemetry is identical.
+- [x] Lane 9. Run `orbit.ron`, which orbits the camera 90 degrees. Save `orbit.png`. Pass when the frame differs from `boot.png` and the physics telemetry is identical.
+- [x] Lane 10. Run `crowd.ron` with 1000 spheres. Save `crowd.png`. Pass when p95 frame time in telemetry stays under 16.7 ms.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. Physics tick time for `crowd` at E1 and E2, and p95 frame time for the sandbox with 1000 spheres at E2.
-- [ ] Probe. `cargo bench -p physics-core --bench step` on E1 and E2, interleaved three times each, then lane 10's telemetry.
-- [ ] Baseline. Record the E1 crowd tick first.
-- [ ] Rule. The tick regresses no more than 5 percent against E1. Frame p95 fails above 16.7 ms.
+- [x] Metric. Physics tick time for `crowd` at E1 and E2, and p95 frame time for the sandbox with 1000 spheres at E2.
+- [x] Probe. `cargo bench -p physics-core --bench step` on E1 and E2, interleaved three times each, then lane 10's telemetry.
+- [x] Baseline. Record the E1 crowd tick first.
+- [x] Rule. The tick regresses no more than 5 percent against E1. Frame p95 fails above 16.7 ms.
 
 **Review gate.** The operator reviews before merge.
 
-- [ ] Copy the screenshots from lanes 2, 8, and 9 into `docs/review/e2-review-<slug>.png`.
+- [x] Copy the screenshots from lanes 2, 8, and 9 into `docs/review/e2-review-<slug>.png`.
 - [ ] Record a 30 to 60 second video of the sandbox with `screencapture -v`. Save it as `docs/review/e2-review.mov`.
 - [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
 
 **Merge.**
 
 - [ ] Root's clean verdict at the exact head SHA.
-- [ ] Skipped in Claude Code. Bugbot triage, no forge.
-- [ ] Rebased onto `e1-solver` after the verdict, patch-id unchanged.
+- [x] Skipped in Claude Code. Bugbot triage, no forge.
+- [x] Rebased onto `e1-solver` after the verdict, patch-id unchanged.
 - [ ] The operator merges `e2-sandbox` into `main` with `--ff-only` after E1.
 
 ## Add joints, mouse grab, presets, and scene files (E3)
@@ -384,7 +384,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 | 20 / 1 | 0.4 mm | 3 mm | 4.83 degrees | 6.08 ms |
 
 - Newton's Cradle. A Gauss-Seidel position solver spreads the striker's momentum over touching balls instead of passing it to the far ball. E3 tries 1 mm gaps first and records whether lane 3 passes without them.
-- Readback cost. Whether PNG capture from the swapchain stalls the frame enough to break lane 10's frame budget. E2 measures capture-on and capture-off frame times.
+- Readback cost, settled in E2. Capture renders into its own texture and encodes PNG off the frame thread. A capture frame costs 19.8 ms of CPU work against a 3.84 ms median, and the worst frame interval was 24.05 ms. Encoding on the frame thread had cost 310 ms per capture.
 
 ## Appendix B. Alternatives rejected
 
@@ -402,6 +402,8 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - `screencapture -v` needs the macOS Screen Recording permission for the terminal (E2 to E4). The owner asks the operator to grant it before the first review gate. `ffmpeg` is not installed, so videos ship as `.mov`.
 - Byte-identical regression lanes assume deterministic f32 math on one machine (E1 to E4). Any parallel reduction or hash-ordered iteration breaks them. The owner keeps the tick single-threaded and iterates in index order, as the spec requires for the MVP.
 - Friction and stacking weak spots measured in E1 (E3, E4). A cube on a 15 degree slope creeps at 3.9e-3 m/s, because static friction lives in the velocity pass. A tower with ±1 mm and ±1 mrad start offsets reached 1.33e-2 m/s after 3 s in the worst of 8 seeds, over the 0.01 bound that the aligned tower meets. The aligned tower's top drifts 4.6 cm over 30 s. The fix candidate is holding slip in position for contacts that stuck in the previous substep. E4's lane 8 watches it.
+- Codegen partitioning moves bench numbers by about 5 percent with no source change (E3, E4). E2's crowd tick read 4.5 percent slower than E1 with `step()` untouched, and both matched at 3.52 ms with `codegen-units = 1`. A unit that grows `physics-core` can cross the 5 percent rule with no real regression. The fix candidate is benching with `codegen-units = 1` on both sides.
+- E2 sandbox details to fix in E3. The energy panel shows inelastic bounce losses as "drift". The Hz readout is not zero while paused. Hand input (orbit drag, zoom, click select, inspector widgets) has never run under a check.
 - wgpu, winit, and egui change APIs between releases (E2). The owner pins exact versions in `Cargo.lock` and picks an egui release whose `egui-wgpu` matches the wgpu version.
 
 ## Appendix D. Links and reading list
