@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::body::{BodyType, RigidBody};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Integrator {
     ExplicitEuler,
     #[default]
