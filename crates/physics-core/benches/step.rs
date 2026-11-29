@@ -2,8 +2,19 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use physics_core::{RigidBodyBuilder, Vec3, World, WorldConfig};
 use std::hint::black_box;
 
+#[path = "../examples/common/crowd_scene.rs"]
+mod crowd_scene;
+
+/// One substep and no gravity, so the cost is integration plus a broad phase
+/// that finds nothing. Gravity would grow every speed, and with it every
+/// motion margin, over the millions of ticks criterion runs, until the boxes
+/// overlapped.
 fn step_1000_free_bodies(c: &mut Criterion) {
-    let mut world = World::new(WorldConfig::default());
+    let mut world = World::new(WorldConfig {
+        gravity: Vec3::ZERO,
+        substeps: 1,
+        ..Default::default()
+    });
     for i in 0..1000 {
         let (x, z) = ((i % 32) as f32, (i / 32) as f32);
         world.spawn(
@@ -19,7 +30,22 @@ fn step_1000_free_bodies(c: &mut Criterion) {
         b.iter(|| black_box(&mut world).step())
     });
     assert!(world.tick > start_tick, "bench never stepped the world");
+    assert_eq!(world.candidate_pair_count(), 0, "free bodies overlapped");
 }
 
-criterion_group!(benches, step_1000_free_bodies);
+/// The crowd example's 1000 spheres after 5 s, when the pile has landed and
+/// settled, stepped at the default solver config.
+fn crowd_1000(c: &mut Criterion) {
+    let mut world = World::new(WorldConfig::default());
+    crowd_scene::spawn_crowd(&mut world);
+    for _ in 0..600 {
+        world.step();
+    }
+    let start_tick = world.tick;
+    c.bench_function("crowd_1000", |b| b.iter(|| black_box(&mut world).step()));
+    assert!(world.tick > start_tick, "bench never stepped the world");
+    assert!(!world.contacts().is_empty(), "the pile has no contacts");
+}
+
+criterion_group!(benches, step_1000_free_bodies, crowd_1000);
 criterion_main!(benches);
