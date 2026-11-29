@@ -165,28 +165,19 @@ def main():
            f"energy drift from each twin's rest pose at most {100 * worst[0]:.2f} % and {100 * worst[1]:.2f} % (start {start[0]:.2f} J each)",
            "gap > 0.1 rad and each drift < 5 % over 20 s", [lane / "chaos.png", telemetry], covered)
 
-    lane, telemetry, covered = sandbox(out, "cradle", "--preset", "newtons-cradle", "--trace")
     cradle = scene("newtons-cradle")
-    balls = [i for i, e in enumerate(cradle["entities"]) if e["type"] == "rigidBody" and e["bodyType"] == "dynamic"]
-    middle = balls[1:-1]
-    rest = {i: cradle["entities"][i]["position"] for i in middle}
-    striker = far = middle_speed = middle_move = 0.0
-    transfer = None
-    for line in trace(telemetry)[:150]:
-        bodies = line["bodies"]
-        if transfer is None:
-            striker = max(striker, speed(bodies[balls[0]]))
-            if any(speed(bodies[i]) > 1e-3 for i in balls[1:]):
-                transfer = line["tick"]
-        far = max(far, speed(bodies[balls[-1]]))
-        for i in middle:
-            middle_move = max(middle_move, math.dist(bodies[i]["position"], rest[i]))
-            if transfer is not None and line["tick"] > transfer + 1:
-                middle_speed = max(middle_speed, speed(bodies[i]))
+    lane, telemetry, covered = sandbox(out, "cradle", "--preset", "newtons-cradle", "--trace")
+    striker, far, middle_speed, middle_move, transfer = cradle_transfer(cradle, telemetry)
+    touching = touching_cradle(cradle)
+    touching_path = out / "cradle-touching.json"
+    touching_path.write_text(json.dumps(touching, indent=2))
+    touching_lane, touching_telemetry, _ = sandbox(out, "cradle-touching", "--scene", touching_path, "--trace", script=SCRIPTS / "cradle.ron")
+    t_striker, t_far, t_middle, _, _ = cradle_transfer(touching, touching_telemetry)
     record(3, "cradle", far >= 0.9 * striker and middle_speed < 0.05 * striker and middle_move < 0.005,
            f"striker {striker:.4f} m/s before tick {transfer}, far ball {far:.4f} m/s ({100 * far / striker:.1f} %); "
-           f"middle balls after the transfer {middle_speed:.4f} m/s ({100 * middle_speed / striker:.2f} %), moved at most {1000 * middle_move:.2f} mm",
-           "far >= 90 % of striker; middle < 5 % of striker and < 5 mm", [lane / "cradle.png", telemetry], covered)
+           f"middle balls after the transfer {middle_speed:.4f} m/s ({100 * middle_speed / striker:.2f} %), moved at most {1000 * middle_move:.2f} mm; "
+           f"recorded only, with the gaps closed the far ball left at {100 * t_far / t_striker:.1f} % and the middle balls kept {100 * t_middle / t_striker:.1f} %",
+           "far >= 90 % of striker; middle < 5 % of striker and < 5 mm", [lane / "cradle.png", telemetry, touching_lane / "cradle.png", touching_telemetry], covered)
 
     lane, telemetry, covered = sandbox(out, "spring", "--preset", "springs", "--trace")
     springs = scene("springs")["entities"]
@@ -294,6 +285,47 @@ def main():
         print(f"{'PASS' if r['passed'] else 'FAIL'}  {r['lane']:>2} {r['name']:<{width}}  {r['measured']}")
     (out / "summary.json").write_text(json.dumps(results, indent=2))
     sys.exit(0 if all(r["passed"] for r in results) else 1)
+
+
+def cradle_transfer(cradle, telemetry):
+    """The striker's speed before it first moves another ball, the far
+    ball's top speed, and the middle balls' top speed after the transfer and
+    largest distance from rest, over the first 150 ticks."""
+    balls = [i for i, e in enumerate(cradle["entities"]) if e["type"] == "rigidBody" and e["bodyType"] == "dynamic"]
+    middle = balls[1:-1]
+    rest = {i: cradle["entities"][i]["position"] for i in middle}
+    striker = far = middle_speed = middle_move = 0.0
+    transfer = None
+    for line in trace(telemetry)[:150]:
+        bodies = line["bodies"]
+        if transfer is None:
+            striker = max(striker, speed(bodies[balls[0]]))
+            if any(speed(bodies[i]) > 1e-3 for i in balls[1:]):
+                transfer = line["tick"]
+        far = max(far, speed(bodies[balls[-1]]))
+        for i in middle:
+            middle_move = max(middle_move, math.dist(bodies[i]["position"], rest[i]))
+            if transfer is not None and line["tick"] > transfer + 1:
+                middle_speed = max(middle_speed, speed(bodies[i]))
+    return striker, far, middle_speed, middle_move, transfer
+
+
+def touching_cradle(cradle):
+    """The cradle with each ball and its string pivot moved in along x so
+    neighbours touch, keeping the middle ball in place."""
+    touching = json.loads(json.dumps(cradle))
+    entities = touching["entities"]
+    balls = [i for i, e in enumerate(entities) if e["type"] == "rigidBody" and e["bodyType"] == "dynamic"]
+    radius = entities[balls[0]]["radius"]
+    pivots = {j["a"]: j for j in entities if j["type"] == "distance"}
+    centre = (len(balls) - 1) / 2
+    for k, i in enumerate(balls):
+        pivot = pivots[i]["anchorB"]
+        shift = (k - centre) * 2 * radius - pivot[0]
+        pivot[0] += shift
+        entities[i]["position"][0] += shift
+    touching["name"] += " without gaps"
+    return touching
 
 
 def initial_bodies(scene_json):
