@@ -240,3 +240,44 @@ fn frictionless_slide_never_stops() {
         "slid {distance} m"
     );
 }
+
+/// Ten unit cubes stacked on the floor, touching. Returns the world and the
+/// cube ids from the bottom up.
+fn tower(config: WorldConfig) -> (World, Vec<BodyId>) {
+    let mut world = World::new(config);
+    world.spawn(RigidBodyBuilder::plane(Vec3::Y, 0.0).build());
+    let cubes = (0..10)
+        .map(|k| {
+            world.spawn(
+                RigidBodyBuilder::cuboid(Vec3::splat(0.5))
+                    .position(Vec3::new(0.0, 0.5 + k as f32, 0.0))
+                    .build(),
+            )
+        })
+        .collect();
+    (world, cubes)
+}
+
+/// Fastest point of any body, |v| + |w| times the bounding radius.
+fn max_speed(world: &World) -> f32 {
+    world
+        .bodies
+        .iter()
+        .map(|b| b.linear_velocity.length() + b.angular_velocity.length() * 0.87)
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn tower_settles() {
+    let (mut world, cubes) = tower(WorldConfig::default());
+    let top = *cubes.last().unwrap();
+    let start = world.body(top).position;
+    for _ in 0..360 {
+        world.step();
+    }
+    let speed = max_speed(&world);
+    let drift = (world.body(top).position - start).with_y(0.0).length();
+    eprintln!("tower: max speed {speed:.2e} m/s, top drift {drift:.2e} m after 3 s");
+    assert!(speed < 0.01, "max speed {speed} m/s");
+    assert!(drift < 0.01, "top drift {drift} m");
+}

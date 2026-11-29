@@ -52,10 +52,14 @@ fn free_fall_matches_discrete_solution() {
     assert!(error < 1e-4, "height error {error} m");
 }
 
+/// One substep per tick. At the default substep count the first-order term
+/// g h t / 2 is 4.1e-3 m while f32 rounding over thousands of steps reaches
+/// 4e-5 m, which alone moves the ratio by 1 percent.
 #[test]
 fn free_fall_converges_first_order() {
     let continuous_error = |timestep: f32| {
         let mut world = drop_ball(timestep);
+        world.config.substeps = 1;
         run_for(&mut world, 1.0);
         let g = -world.config.gravity.y as f64;
         let t = world.time();

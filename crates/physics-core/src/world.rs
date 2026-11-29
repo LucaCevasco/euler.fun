@@ -15,13 +15,19 @@ pub struct WorldConfig {
     pub max_ticks_per_frame: u32,
 }
 
+/// Ten substeps of one iteration, from the E1 prototype at 120 Hz. More
+/// substeps beat more iterations at equal cost: a ten-box tower drifted
+/// 16 cm in 30 s at 2 substeps of 8 iterations and 0.3 to 1 cm at 20 of 1,
+/// and a 60 degree pendulum kept 36 and 57 degrees of amplitude after 20 s.
+/// Twenty substeps cost 5.2 ms per tick on a settled 1000-sphere pile,
+/// over the 4 ms budget, and ten cost 3.4 ms.
 impl Default for WorldConfig {
     fn default() -> Self {
         Self {
             gravity: Vec3::new(0.0, -9.81, 0.0),
             timestep: 1.0 / 120.0,
-            substeps: 2,
-            solver_iterations: 8,
+            substeps: 10,
+            solver_iterations: 1,
             integrator: Integrator::default(),
             max_ticks_per_frame: 8,
         }
