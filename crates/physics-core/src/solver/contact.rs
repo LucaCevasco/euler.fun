@@ -25,7 +25,6 @@ pub struct Contact {
     static_friction: f32,
     dynamic_friction: f32,
     pub(crate) lambda_normal: f32,
-    pub(crate) lambda_tangent: f32,
 }
 
 impl Contact {
@@ -46,21 +45,17 @@ impl Contact {
             static_friction: 0.5 * (ma.static_friction + mb.static_friction),
             dynamic_friction: 0.5 * (ma.dynamic_friction + mb.dynamic_friction),
             lambda_normal: 0.0,
-            lambda_tangent: 0.0,
         }
     }
 
-    /// Non-penetration, then static friction as a positional constraint on
-    /// the tangential slip since the substep began, applied only while
-    /// |lambda_t| < mu_s |lambda_n|, Mueller et al. 2020, section 3.5.
+    /// Non-penetration along the normal. Friction lives in the velocity pass.
     pub(crate) fn solve_position(&mut self, bodies: &mut [RigidBody], h: f32) {
         let (mut a, mut b) = (
             BodyView::load(bodies, self.a),
             BodyView::load(bodies, self.b),
         );
-        let n = self.normal;
         let (r_a, r_b) = (a.orientation * self.local_a, b.orientation * self.local_b);
-        let depth = ((a.position + r_a) - (b.position + r_b)).dot(n);
+        let depth = ((a.position + r_a) - (b.position + r_b)).dot(self.normal);
         if depth <= 0.0 {
             return;
         }
@@ -69,52 +64,29 @@ impl Contact {
             &mut b,
             r_a,
             r_b,
-            n,
+            self.normal,
             depth,
             0.0,
             &mut self.lambda_normal,
             h,
         );
-
-        let (r_a, r_b) = (a.orientation * self.local_a, b.orientation * self.local_b);
-        let moved_a = a.position + r_a - (a.prev_position + a.prev_orientation * self.local_a);
-        let moved_b = b.position + r_b - (b.prev_position + b.prev_orientation * self.local_b);
-        let slip = moved_a - moved_b;
-        let slip = slip - slip.dot(n) * n;
-        let distance = slip.length();
-        if distance > MIN_DIRECTION {
-            let t = slip / distance;
-            let w = a.generalized_inverse_mass(r_a, t) + b.generalized_inverse_mass(r_b, t);
-            if w > 0.0
-                && (self.lambda_tangent - distance / w).abs()
-                    < self.static_friction * self.lambda_normal.abs()
-            {
-                correct_position(
-                    &mut a,
-                    &mut b,
-                    r_a,
-                    r_b,
-                    t,
-                    distance,
-                    0.0,
-                    &mut self.lambda_tangent,
-                    h,
-                );
-            }
-        }
         a.store(bodies, self.a);
         b.store(bodies, self.b);
     }
 
-    /// Restitution, then dynamic friction, Mueller et al. 2020, section 3.6.
+    /// Restitution, then friction, after Mueller et al. 2020, section 3.6.
     /// Restitution sets the normal speed to -e v~_n, with e = 0 below 2 |g| h
-    /// so resting contacts do not jitter. Friction then removes tangential
-    /// speed with an impulse of at most mu_d times the substep's normal
-    /// impulse, lambda_n / h plus the restitution impulse. The paper runs
-    /// friction first and caps its speed change at h mu_d lambda_n / h^2.
-    /// That cap is an impulse, not a speed, and it leaves out the restitution
-    /// impulse, so a cube at mu 0.3 slid 3.7 times too far. This order slides
-    /// it 0.5 percent too far at 2 substeps.
+    /// so resting contacts do not jitter. J is the substep's normal impulse,
+    /// lambda_n / h plus the restitution impulse. The contact sticks, losing
+    /// all tangential speed, when that takes an impulse of at most mu_s J, and
+    /// otherwise slides under mu_d J.
+    ///
+    /// The paper holds static friction as a positional constraint while
+    /// |lambda_t| < mu_s |lambda_n|. That switch flips on solver noise and set
+    /// a ten-box tower rocking at 0.14 to 0.44 m/s, against 1e-3 to 6e-3 m/s
+    /// here. Its dynamic friction caps the speed change at h mu_d lambda_n / h^2,
+    /// an impulse rather than a speed, and leaves out the restitution impulse,
+    /// so a cube at mu 0.3 slid 3.7 times too far.
     pub(crate) fn solve_velocity(&self, bodies: &mut [RigidBody], h: f32, gravity: Vec3) {
         if self.lambda_normal == 0.0 {
             return;
@@ -146,9 +118,14 @@ impl Contact {
         if speed_t > MIN_DIRECTION && normal_impulse > 0.0 {
             let t = v_t / speed_t;
             let w_t = a.generalized_inverse_mass(r_a, t) + b.generalized_inverse_mass(r_b, t);
-            let p = -t * (self.dynamic_friction * normal_impulse).min(speed_t / w_t);
-            a.apply_velocity_impulse(p, r_a);
-            b.apply_velocity_impulse(-p, r_b);
+            let stick = speed_t / w_t;
+            let impulse = if stick <= self.static_friction * normal_impulse {
+                stick
+            } else {
+                self.dynamic_friction * normal_impulse
+            };
+            a.apply_velocity_impulse(-impulse * t, r_a);
+            b.apply_velocity_impulse(impulse * t, r_b);
         }
 
         a.store(bodies, self.a);

@@ -93,10 +93,7 @@ impl Constraint {
     pub(crate) fn reset_lambda(&mut self) {
         match self {
             Self::Distance { lambda, .. } | Self::Attachment { lambda, .. } => *lambda = 0.0,
-            Self::Contact(contact) => {
-                contact.lambda_normal = 0.0;
-                contact.lambda_tangent = 0.0;
-            }
+            Self::Contact(contact) => contact.lambda_normal = 0.0,
         }
     }
 
@@ -155,8 +152,6 @@ impl Constraint {
 pub(crate) struct BodyView {
     pub position: Vec3,
     pub orientation: Quat,
-    pub prev_position: Vec3,
-    pub prev_orientation: Quat,
     pub linear_velocity: Vec3,
     pub angular_velocity: Vec3,
     pub inverse_mass: f32,
@@ -167,8 +162,6 @@ impl BodyView {
     const STATIC: Self = Self {
         position: Vec3::ZERO,
         orientation: Quat::IDENTITY,
-        prev_position: Vec3::ZERO,
-        prev_orientation: Quat::IDENTITY,
         linear_velocity: Vec3::ZERO,
         angular_velocity: Vec3::ZERO,
         inverse_mass: 0.0,
@@ -183,8 +176,6 @@ impl BodyView {
                 Self {
                     position: b.position,
                     orientation: b.orientation,
-                    prev_position: b.prev_position,
-                    prev_orientation: b.prev_orientation,
                     linear_velocity: b.linear_velocity,
                     angular_velocity: b.angular_velocity,
                     inverse_mass: b.inverse_mass,
