@@ -2,7 +2,7 @@ use glam::Vec3;
 
 use crate::body::RigidBody;
 use crate::collision::{ContactPoint, collide};
-use crate::solver::constraint::{BodyRef, BodyView, Constraint, correct_position};
+use crate::solver::constraint::{BodyRef, BodyView, Constraint, correct_position, world_point};
 use crate::world::BodyId;
 
 /// Slip or velocity change below this has no usable direction.
@@ -36,11 +36,8 @@ impl Contact {
     /// Midpoint of the two anchors at the bodies' current poses, so a contact
     /// read after a tick sits where the last substep's solve left it.
     pub fn point(&self, bodies: &[RigidBody]) -> Vec3 {
-        let anchor = |body, local| {
-            let view = BodyView::load(bodies, body);
-            view.position + view.orientation * local
-        };
-        0.5 * (anchor(self.a, self.local_a) + anchor(self.b, self.local_b))
+        0.5 * (world_point(bodies, self.a, self.local_a)
+            + world_point(bodies, self.b, self.local_b))
     }
 
     fn new(bodies: &[RigidBody], (i, j): (u32, u32), point: &ContactPoint, normal: Vec3) -> Self {

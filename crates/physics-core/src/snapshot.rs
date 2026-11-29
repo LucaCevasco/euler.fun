@@ -29,6 +29,10 @@ pub struct Snapshot {
     pub tick: u64,
     pub bodies: Vec<BodyState>,
     pub contacts: Vec<ContactState>,
+    /// The two anchor points of each joint, in `World::constraints` order.
+    pub joints: Vec<[Vec3; 2]>,
+    /// The grabbed point and the point it is pulled to.
+    pub grab: Option<[Vec3; 2]>,
 }
 
 impl World {
@@ -54,5 +58,12 @@ impl World {
                 }),
                 Constraint::Distance { .. } | Constraint::Attachment { .. } => None,
             }));
+        snapshot.joints.clear();
+        snapshot.joints.extend(
+            self.constraints
+                .iter()
+                .filter_map(|joint| joint.anchors(&self.bodies)),
+        );
+        snapshot.grab = self.grab.and_then(|grab| grab.anchors(&self.bodies));
     }
 }
