@@ -3,6 +3,8 @@ mod debug_draw;
 mod mesh;
 mod pipeline;
 
+use std::collections::VecDeque;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3};
 use physics_core::{BodyState, Collider, Snapshot};
@@ -22,6 +24,7 @@ pub const BACKGROUND: wgpu::Color = wgpu::Color {
 const LIGHT: Vec3 = Vec3::new(-0.35, 1.0, 0.45);
 const PLANE_HALF_SIZE: f32 = 60.0;
 const SELECTED: [f32; 4] = [1.0, 0.62, 0.12, 1.0];
+const JOINT: [f32; 4] = [0.62, 0.66, 0.72, 0.9];
 /// Muted linear colors, cycled by body index.
 const PALETTE: [[f32; 4]; 6] = [
     [0.09, 0.36, 0.42, 1.0],
@@ -38,14 +41,17 @@ pub struct DebugFlags {
     pub contacts: bool,
     pub normals: bool,
     pub wireframe: bool,
+    pub trails: bool,
 }
 
-/// Bodies blend from `previous` to `current` by `alpha`, and contacts
-/// come from `current`.
+/// Bodies, joints, and the grab blend from `previous` to `current` by
+/// `alpha`, and contacts come from `current`.
 pub struct Frame<'a> {
     pub previous: &'a Snapshot,
     pub current: &'a Snapshot,
     pub alpha: f32,
+    /// Recent positions of a body, oldest first, by body index.
+    pub trails: &'a [(u32, VecDeque<Vec3>)],
     pub camera: &'a OrbitCamera,
     pub debug: DebugFlags,
     pub selected: Option<u32>,
@@ -128,6 +134,7 @@ pub struct Renderer {
     sphere_instances: Stream,
     cube_instances: Stream,
     plane_instances: Stream,
+    scene_lines: Stream,
     lines: Stream,
     targets: Option<Targets>,
     viewport: [f32; 4],
@@ -141,6 +148,7 @@ struct Scratch {
     spheres: Vec<Instance>,
     cubes: Vec<Instance>,
     planes: Vec<Instance>,
+    scene_lines: Vec<LineVertex>,
     lines: Vec<LineVertex>,
 }
 
@@ -178,6 +186,7 @@ impl Renderer {
             sphere_instances: Stream::new(device),
             cube_instances: Stream::new(device),
             plane_instances: Stream::new(device),
+            scene_lines: Stream::new(device),
             lines: Stream::new(device),
             targets: None,
             viewport: [0.0; 4],
@@ -209,11 +218,13 @@ impl Renderer {
             spheres,
             cubes,
             planes,
+            scene_lines,
             lines,
         } = &mut self.scratch;
         spheres.clear();
         cubes.clear();
         planes.clear();
+        scene_lines.clear();
         lines.clear();
         for (i, current) in frame.current.bodies.iter().enumerate() {
             let previous = frame.previous.bodies.get(i).unwrap_or(current);
@@ -221,7 +232,7 @@ impl Renderer {
             let color = if frame.selected == Some(i as u32) {
                 SELECTED
             } else {
-                PALETTE[(i * 7 + i / 6) % PALETTE.len()]
+                body_color(i)
             };
             match current.collider {
                 Collider::Sphere { radius } => spheres.push(Instance::new(
@@ -261,6 +272,31 @@ impl Renderer {
                 debug_draw::push_aabb(lines, bounds);
             }
         }
+        let blend_line = |previous: Option<&[Vec3; 2]>, current: &[Vec3; 2]| {
+            let previous = previous.unwrap_or(current);
+            [0, 1].map(|k| previous[k].lerp(current[k], frame.alpha))
+        };
+        for (i, joint) in frame.current.joints.iter().enumerate() {
+            let [a, b] = blend_line(frame.previous.joints.get(i), joint);
+            scene_lines.push(LineVertex::new(a, JOINT));
+            scene_lines.push(LineVertex::new(b, JOINT));
+        }
+        if let Some(grab) = &frame.current.grab {
+            let [a, b] = blend_line(frame.previous.grab.as_ref(), grab);
+            lines.push(LineVertex::new(a, SELECTED));
+            lines.push(LineVertex::new(b, SELECTED));
+        }
+        if frame.debug.trails {
+            for (body, points) in frame.trails {
+                let [r, g, b, _] = body_color(*body as usize);
+                let color = |age: f32| [0.25 + r, 0.25 + g, 0.25 + b, age];
+                let fade = 1.0 / points.len().max(1) as f32;
+                for (k, (from, to)) in points.iter().zip(points.iter().skip(1)).enumerate() {
+                    scene_lines.push(LineVertex::new(*from, color(k as f32 * fade)));
+                    scene_lines.push(LineVertex::new(*to, color((k + 1) as f32 * fade)));
+                }
+            }
+        }
         for contact in &frame.current.contacts {
             if frame.debug.contacts {
                 debug_draw::push_contact(lines, contact);
@@ -272,6 +308,7 @@ impl Renderer {
         self.sphere_instances.write(device, queue, spheres);
         self.cube_instances.write(device, queue, cubes);
         self.plane_instances.write(device, queue, planes);
+        self.scene_lines.write(device, queue, scene_lines);
         self.lines.write(device, queue, lines);
         self.viewport = frame.viewport;
         self.wireframe = frame.debug.wireframe;
@@ -334,6 +371,12 @@ impl Renderer {
         pass.set_vertex_buffer(1, self.plane_instances.buffer.slice(..));
         pass.set_index_buffer(self.plane.indices.slice(..), wgpu::IndexFormat::Uint16);
         pass.draw_indexed(0..self.plane.index_count, 0, 0..self.plane_instances.len);
+        if self.scene_lines.len > 0 {
+            pass.set_pipeline(&self.pipelines.line);
+            pass.set_vertex_buffer(0, self.scene_lines.buffer.slice(..));
+            pass.set_vertex_buffer(1, self.identity.slice(..));
+            pass.draw(0..self.scene_lines.len, 0..1);
+        }
         if self.lines.len > 0 {
             pass.set_pipeline(&self.pipelines.overlay);
             pass.set_vertex_buffer(0, self.lines.buffer.slice(..));
@@ -372,6 +415,10 @@ impl Renderer {
             depth: texture(DEPTH_FORMAT, "depth"),
         });
     }
+}
+
+fn body_color(i: usize) -> [f32; 4] {
+    PALETTE[(i * 7 + i / 6) % PALETTE.len()]
 }
 
 fn blend(previous: &BodyState, current: &BodyState, alpha: f32) -> (Vec3, Quat) {

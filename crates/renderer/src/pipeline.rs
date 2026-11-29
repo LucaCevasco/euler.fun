@@ -13,6 +13,8 @@ pub struct Pipelines {
     /// Mesh edges, hidden behind nearer edges.
     pub wire: wgpu::RenderPipeline,
     /// Debug lines drawn over everything.
+    /// Depth-tested lines for joints and trails.
+    pub line: wgpu::RenderPipeline,
     pub overlay: wgpu::RenderPipeline,
 }
 
@@ -147,6 +149,16 @@ impl Pipelines {
                 cull: None,
                 blend,
                 depth_write: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+            }),
+            line: build(Variant {
+                module: &lines,
+                vertex: ("vs_line", LINE_VERTEX),
+                fragment: "fs_line",
+                topology: wgpu::PrimitiveTopology::LineList,
+                cull: None,
+                blend,
+                depth_write: false,
                 depth_compare: wgpu::CompareFunction::LessEqual,
             }),
             overlay: build(Variant {
