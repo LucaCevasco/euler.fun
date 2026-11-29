@@ -40,8 +40,8 @@ pub struct DebugFlags {
     pub wireframe: bool,
 }
 
-/// Everything one frame draws. Bodies are blended from `previous` to
-/// `current` by `alpha`, and contacts come from `current`.
+/// Bodies blend from `previous` to `current` by `alpha`, and contacts
+/// come from `current`.
 pub struct Frame<'a> {
     pub previous: &'a Snapshot,
     pub current: &'a Snapshot,
@@ -77,7 +77,6 @@ struct Globals {
     light: [f32; 4],
 }
 
-/// A vertex buffer that grows to fit what is written to it.
 struct Stream {
     buffer: wgpu::Buffer,
     len: u32,
@@ -187,7 +186,6 @@ impl Renderer {
         }
     }
 
-    /// Uploads the frame for a target of `size` pixels.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,

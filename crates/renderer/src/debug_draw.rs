@@ -9,7 +9,6 @@ const NORMAL: [f32; 4] = [0.30, 0.85, 1.0, 1.0];
 const CONTACT_SIZE: f32 = 0.06;
 const NORMAL_LENGTH: f32 = 0.4;
 
-/// World bounds at a pose, or `None` for an unbounded plane.
 pub fn aabb(collider: &Collider, position: Vec3, orientation: Quat) -> Option<(Vec3, Vec3)> {
     let extents = match *collider {
         Collider::Sphere { radius } => Vec3::splat(radius),

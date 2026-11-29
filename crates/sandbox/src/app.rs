@@ -46,7 +46,6 @@ pub enum UiCommand {
     Quit,
 }
 
-/// What one tick produced, for the host to log.
 #[derive(Debug, Clone, Copy)]
 pub struct TickRecord {
     pub telemetry: Telemetry,

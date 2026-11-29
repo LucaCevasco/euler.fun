@@ -32,7 +32,6 @@ pub struct Snapshot {
 }
 
 impl World {
-    /// Overwrites `snapshot` with the current state, reusing its allocations.
     pub fn snapshot_into(&self, snapshot: &mut Snapshot) {
         snapshot.tick = self.tick;
         snapshot.bodies.clear();

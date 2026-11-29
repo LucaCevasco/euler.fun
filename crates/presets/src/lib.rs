@@ -9,7 +9,6 @@ pub struct Preset {
     pub build: fn() -> World,
 }
 
-/// Every preset by its command-line name, in menu order.
 pub const PRESETS: &[Preset] = &[
     Preset {
         name: "falling-spheres",

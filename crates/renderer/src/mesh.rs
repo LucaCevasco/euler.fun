@@ -27,7 +27,6 @@ impl LineVertex {
     }
 }
 
-/// Triangles for shading and a line list of edges for wireframe.
 pub struct MeshData {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u16>,

@@ -7,7 +7,6 @@ const FAR: f32 = 400.0;
 /// Short of straight up or down, where the view's up vector degenerates.
 const PITCH_LIMIT: f32 = 1.5;
 
-/// Circles `target` at `distance`, always looking at it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OrbitCamera {
     pub target: Vec3,

@@ -71,7 +71,6 @@ pub fn read(
     })
 }
 
-/// Writes `<name>.png` and `<name>.snapshot.json` into `dir`.
 pub fn write(image: &Image, snapshot: &Snapshot, dir: &Path, name: &str) -> Result<(), String> {
     let png_path = dir.join(format!("{name}.png"));
     let file = File::create(&png_path).map_err(|e| format!("{}: {e}", png_path.display()))?;

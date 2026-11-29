@@ -204,7 +204,6 @@ impl Gpu {
         })
     }
 
-    /// Encodes the scene and then the UI over it into `target`.
     fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,

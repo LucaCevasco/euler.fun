@@ -6,7 +6,6 @@ use sandbox::app::{App, DebugView, TickRecord, UiCommand};
 const ACCENT: Color32 = Color32::from_rgb(90, 200, 240);
 const DIM: Color32 = Color32::from_rgb(130, 136, 146);
 
-/// Rates and the latest tick, smoothed for display.
 #[derive(Default)]
 pub struct Stats {
     /// Smoothed seconds per frame and ticks per frame. Rates are their
