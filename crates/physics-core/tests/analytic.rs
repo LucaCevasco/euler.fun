@@ -339,6 +339,30 @@ fn same_input_same_bits() {
     }
 }
 
+/// The broad phase keeps its sort order between ticks, but pairs come out
+/// sorted by index, so a world rebuilt from the same bodies and constraints
+/// must continue bit for bit.
+#[test]
+fn rebuilt_world_continues_identically() {
+    let mut original = contact_scene();
+    for _ in 0..300 {
+        original.step();
+    }
+    let mut rebuilt = World::new(original.config);
+    for body in &original.bodies {
+        rebuilt.spawn(body.clone());
+    }
+    for &constraint in &original.constraints {
+        rebuilt.add_constraint(constraint);
+    }
+    rebuilt.tick = original.tick;
+    for _ in 0..300 {
+        original.step();
+        rebuilt.step();
+    }
+    assert_eq!(state_bits(&original), state_bits(&rebuilt));
+}
+
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }

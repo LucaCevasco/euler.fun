@@ -177,6 +177,30 @@ mod tests {
     }
 
     #[test]
+    fn pairs_do_not_depend_on_sort_history() {
+        let bodies: Vec<RigidBody> = (0..60)
+            .map(|k| {
+                let p = Vec3::new(
+                    (k % 5) as f32 * 0.3,
+                    (k / 25) as f32 * 0.3,
+                    ((k / 5) % 5) as f32 * 0.3,
+                );
+                RigidBodyBuilder::sphere(0.2).position(p).build()
+            })
+            .collect();
+        let mut fresh = BroadPhase::default();
+        fresh.update(&bodies, Vec3::ZERO, 1.0 / 120.0);
+        let mut scrambled = BroadPhase::default();
+        scrambled.update(&bodies, Vec3::ZERO, 1.0 / 120.0);
+        scrambled.axis = (fresh.axis + 1) % 3;
+        scrambled.order.reverse();
+        scrambled.update(&bodies, Vec3::ZERO, 1.0 / 120.0);
+        assert_ne!(scrambled.axis, fresh.axis, "the history no longer differs");
+        assert!(!fresh.pairs().is_empty());
+        assert_eq!(scrambled.pairs(), fresh.pairs());
+    }
+
+    #[test]
     fn sweep_finds_the_brute_force_pairs() {
         let mut lcg: u32 = 7;
         let mut random = move || {
