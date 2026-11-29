@@ -220,7 +220,6 @@ impl App {
         self.hold.is_some()
     }
 
-    /// The nearest body under the pointer.
     pub fn pick(&self, x: f32, y: f32) -> Option<u32> {
         let (origin, direction) = self.camera.ray(Vec2::new(x, y), self.aspect);
         pick(&self.world.bodies, origin, direction).map(|(i, _)| i)
