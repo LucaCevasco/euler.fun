@@ -1,0 +1,8 @@
+[
+    (60, Pause),
+    (80, Step),
+    (90, Step),
+    (100, Step),
+    (120, Capture("step")),
+    (120, Quit),
+]

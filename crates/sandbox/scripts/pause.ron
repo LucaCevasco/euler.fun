@@ -1,0 +1,6 @@
+[
+    (60, Pause),
+    (90, Capture("pause")),
+    (120, Resume),
+    (180, Quit),
+]

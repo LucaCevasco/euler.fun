@@ -1,0 +1,9 @@
+[
+    (0, Pause),
+    (1, Capture("initial")),
+    (2, Resume),
+    (150, Reset),
+    (150, Pause),
+    (151, Capture("reset")),
+    (151, Quit),
+]

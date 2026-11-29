@@ -1,0 +1,5 @@
+[
+    (10, SetTimeScale(0.25)),
+    (300, Capture("time-scale")),
+    (610, Quit),
+]

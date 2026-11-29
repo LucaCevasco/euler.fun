@@ -1,0 +1,6 @@
+[
+    (12, SetGravity((0.0, 0.0, 0.0))),
+    (13, Capture("gravity-zero-start")),
+    (20, Capture("gravity-zero")),
+    (300, Quit),
+]

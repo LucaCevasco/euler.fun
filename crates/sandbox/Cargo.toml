@@ -6,3 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+physics-core = { path = "../physics-core" }
+presets = { path = "../presets" }
+renderer = { path = "../renderer" }
+ron = "0.12.3"
+serde = { version = "1.0.229", features = ["derive"] }

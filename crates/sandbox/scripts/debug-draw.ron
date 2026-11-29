@@ -1,0 +1,10 @@
+[
+    (200, Pause),
+    (201, Capture("debug-off")),
+    (202, SetDebug(Contacts, true)),
+    (202, SetDebug(Normals, true)),
+    (202, SetDebug(Aabbs, true)),
+    (203, Capture("debug-on")),
+    (210, Resume),
+    (330, Quit),
+]
