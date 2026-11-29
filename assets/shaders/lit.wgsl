@@ -53,10 +53,11 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb * (sky + diffuse) + specular + rim, 1.0);
 }
 
+/// `style` is line strength, axis strength, unused, and fill opacity.
 struct GridOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) local: vec2<f32>,
-    @location(1) fill: f32,
+    @location(1) style: vec4<f32>,
 };
 
 @vertex
@@ -65,7 +66,7 @@ fn vs_grid(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, ins
     var out: GridOut;
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
     out.local = position.xz;
-    out.fill = inst.color.a;
+    out.style = inst.color;
     return out;
 }
 
@@ -82,15 +83,15 @@ fn grid_lines(coord: vec2<f32>, spacing: f32) -> f32 {
 
 @fragment
 fn fs_grid(in: GridOut) -> @location(0) vec4<f32> {
-    let minor = grid_lines(in.local, 0.25);
-    let major = grid_lines(in.local, 1.0);
-    let axes = 1.0 - min(abs(in.local) / fwidth(in.local) * 0.5, vec2<f32>(1.0));
+    let minor = grid_lines(in.local, 0.25) * in.style.x;
+    let major = grid_lines(in.local, 1.0) * in.style.x;
+    let axes = (1.0 - min(abs(in.local) / fwidth(in.local) * 0.5, vec2<f32>(1.0))) * in.style.y;
     var color = vec3<f32>(0.022, 0.024, 0.028);
     color = mix(color, vec3<f32>(0.05, 0.055, 0.065), minor);
     color = mix(color, vec3<f32>(0.12, 0.13, 0.15), major);
     color = mix(color, vec3<f32>(0.40, 0.10, 0.10), axes.y);
     color = mix(color, vec3<f32>(0.10, 0.18, 0.42), axes.x);
     let fade = 1.0 - smoothstep(5.0, 30.0, length(in.local));
-    let alpha = max(in.fill, max(major, max(axes.x, axes.y)) * 0.9) * fade;
+    let alpha = max(in.style.w, max(major, max(axes.x, axes.y)) * 0.9) * fade;
     return vec4<f32>(color, alpha);
 }

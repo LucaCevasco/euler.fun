@@ -241,13 +241,19 @@ impl Renderer {
                 Collider::Plane { normal, offset } => {
                     let n = orientation * normal;
                     let origin = n * (offset + n.dot(position));
-                    let fill = if n.y > 0.9 { 0.92 } else { 0.0 };
+                    // A floor is filled with its axes drawn. A wall is faint
+                    // lines, so it frames the scene without hiding it.
+                    let style = if n.y > 0.9 {
+                        [1.0, 1.0, 0.0, 0.92]
+                    } else {
+                        [0.3, 0.0, 0.0, 0.0]
+                    };
                     planes.push(Instance::new(
                         Mat4::from_rotation_translation(
                             Quat::from_rotation_arc(Vec3::Y, n),
                             origin,
                         ),
-                        [0.0, 0.0, 0.0, fill],
+                        style,
                     ));
                 }
             }
