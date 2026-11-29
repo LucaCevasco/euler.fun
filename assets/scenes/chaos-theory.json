@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Chaos Theory",
+  "world": {"gravity":[0.0,-9.81,0.0],"tickRateHz":120,"substeps":300,"solverIterations":1,"integrator":"semiImplicitEuler"},
+  "entities": [
+    {"type":"rigidBody","shape":"plane","normal":[0.0,1.0,0.0],"offset":0.0,"position":[0.0,0.0,0.0],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"static"},
+    {"type":"rigidBody","shape":"sphere","radius":0.1,"mass":1.0,"position":[0.6928203,2.15,-0.3],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"rigidBody","shape":"sphere","radius":0.1,"mass":1.0,"position":[1.3856406,2.5500002,-0.3],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"rigidBody","shape":"sphere","radius":0.1,"mass":1.0,"position":[0.69281995,2.1500008,0.3],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"rigidBody","shape":"sphere","radius":0.1,"mass":1.0,"position":[1.3856403,2.550001,0.3],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"distance","a":1,"b":null,"anchorA":[0.0,0.0,0.0],"anchorB":[0.0,1.75,-0.3],"restLength":0.8,"compliance":0.0},
+    {"type":"distance","a":2,"b":1,"anchorA":[0.0,0.0,0.0],"anchorB":[0.0,0.0,0.0],"restLength":0.8,"compliance":0.0},
+    {"type":"distance","a":3,"b":null,"anchorA":[0.0,0.0,0.0],"anchorB":[0.0,1.75,0.3],"restLength":0.8,"compliance":0.0},
+    {"type":"distance","a":4,"b":3,"anchorA":[0.0,0.0,0.0],"anchorB":[0.0,0.0,0.0],"restLength":0.8,"compliance":0.0}
+  ]
+}

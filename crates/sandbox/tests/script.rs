@@ -21,7 +21,7 @@ fn script_replay_matches_direct_api() {
     let mut app = App::new(preset);
     run(&mut app, &script, 40);
 
-    let mut world: World = (preset.build)();
+    let mut world: World = (preset.scene)().build().unwrap();
     for _ in 0..33 {
         world.step();
     }

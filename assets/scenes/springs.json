@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Springs",
+  "world": {"gravity":[0.0,-9.81,0.0],"tickRateHz":120,"substeps":10,"solverIterations":1,"integrator":"semiImplicitEuler"},
+  "entities": [
+    {"type":"rigidBody","shape":"plane","normal":[0.0,1.0,0.0],"offset":0.0,"position":[0.0,0.0,0.0],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"static"},
+    {"type":"rigidBody","shape":"sphere","radius":0.15,"mass":1.0,"position":[-1.0,1.3595,0.0],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"rigidBody","shape":"sphere","radius":0.15,"mass":1.0,"position":[0.0,1.727375,0.0],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"rigidBody","shape":"sphere","radius":0.15,"mass":1.0,"position":[1.0,1.8193438,0.0],"orientation":[0.0,0.0,0.0,1.0],"velocity":[0.0,0.0,0.0],"angularVelocity":[0.0,0.0,0.0],"material":{"restitution":0.5,"staticFriction":0.6,"dynamicFriction":0.4},"bodyType":"dynamic"},
+    {"type":"distance","a":1,"b":null,"anchorA":[0.0,0.0,0.0],"anchorB":[-1.0,3.0,0.0],"restLength":1.0,"compliance":0.05},
+    {"type":"distance","a":2,"b":null,"anchorA":[0.0,0.0,0.0],"anchorB":[0.0,3.0,0.0],"restLength":1.0,"compliance":0.0125},
+    {"type":"distance","a":3,"b":null,"anchorA":[0.0,0.0,0.0],"anchorB":[1.0,3.0,0.0],"restLength":1.0,"compliance":0.003125}
+  ]
+}

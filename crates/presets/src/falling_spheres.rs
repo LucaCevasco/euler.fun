@@ -1,4 +1,4 @@
-use physics_core::{RigidBodyBuilder, Vec3, World, WorldConfig};
+use physics_core::{RigidBodyBuilder, Scene, Vec3, World, WorldConfig};
 
 pub const RADIUS: f32 = 0.25;
 const SIDE: usize = 7;
@@ -9,7 +9,7 @@ const RESTITUTION: f32 = 0.4;
 /// The grid spacing keeps every sphere clear of its neighbours, so each one
 /// bounces straight up and down and comes to rest on the floor, within
 /// 1.3 s at this restitution.
-pub fn build() -> World {
+pub fn scene() -> Scene {
     let mut world = World::new(WorldConfig::default());
     world.spawn(
         RigidBodyBuilder::plane(Vec3::Y, 0.0)
@@ -33,5 +33,5 @@ pub fn build() -> World {
             );
         }
     }
-    world
+    Scene::from_world("Falling Spheres", &world)
 }

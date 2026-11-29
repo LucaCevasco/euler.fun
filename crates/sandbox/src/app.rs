@@ -194,7 +194,7 @@ impl App {
 
     fn load(&mut self, preset: &'static Preset) {
         self.preset = preset;
-        self.world = (preset.build)();
+        self.world = (preset.scene)().build().expect("presets build");
         self.stepper = FixedStepper::default();
         self.world.snapshot_into(&mut self.current);
         self.previous.clone_from(&self.current);
