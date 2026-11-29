@@ -25,7 +25,7 @@ const USAGE: &str = "usage: sandbox [--preset <name>] [--script <file.ron>] [--c
 const SCRIPT_GRACE_FRAMES: u64 = 600;
 const WINDOW_TIMEOUT: Duration = Duration::from_secs(10);
 /// Top-left corner of a scripted run's window, in points.
-const SCRIPTED_ORIGIN: (f64, f64) = (40.0, 60.0);
+const SCRIPTED_ORIGIN: (f64, f64) = (40.0, 40.0);
 
 struct Args {
     preset: String,
