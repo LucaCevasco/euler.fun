@@ -34,7 +34,7 @@ fn step_1000_free_bodies(c: &mut Criterion) {
 }
 
 /// The crowd example's 1000 spheres after 5 s, when the pile has landed and
-/// settled, stepped at the default solver config.
+/// is still compacting slowly, stepped at the default solver config.
 fn crowd_1000(c: &mut Criterion) {
     let mut world = World::new(WorldConfig::default());
     crowd_scene::spawn_crowd(&mut world);

@@ -19,8 +19,8 @@ pub struct WorldConfig {
 /// substeps beat more iterations at equal cost: a ten-box tower drifted
 /// 16 cm in 30 s at 2 substeps of 8 iterations and 0.3 to 1 cm at 20 of 1,
 /// and a 60 degree pendulum kept 36 and 57 degrees of amplitude after 20 s.
-/// Twenty substeps cost 5.2 ms per tick on a settled 1000-sphere pile,
-/// over the 4 ms budget, and ten cost 3.4 ms.
+/// On a landed 1000-sphere pile a tick costs 3.3 ms at ten substeps,
+/// 4.0 ms at twelve, and 6.1 ms at twenty, against a 4 ms budget.
 impl Default for WorldConfig {
     fn default() -> Self {
         Self {
