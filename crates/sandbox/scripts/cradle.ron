@@ -1,0 +1,6 @@
+[
+    (0, Zoom(0.35)),
+    (0, Orbit(yaw: -35.0, pitch: -18.0)),
+    (100, Capture("cradle")),
+    (300, Quit),
+]

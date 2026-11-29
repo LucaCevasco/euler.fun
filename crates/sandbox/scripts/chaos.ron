@@ -1,0 +1,6 @@
+[
+    (0, Zoom(0.6)),
+    (0, Orbit(yaw: -25.0, pitch: -14.0)),
+    (2400, Capture("chaos")),
+    (2460, Quit),
+]

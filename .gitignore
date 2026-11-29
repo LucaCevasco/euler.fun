@@ -1,3 +1,4 @@
 /target
 docs/review/*.mov
 docs/review/*.mp4
+__pycache__/

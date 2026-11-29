@@ -1,0 +1,9 @@
+[
+    (300, Pause),
+    (301, Capture("before")),
+    (302, SaveScene("saved.json")),
+    (303, LoadScene("saved.json")),
+    (304, Capture("save-reload")),
+    (305, Resume),
+    (420, Quit),
+]

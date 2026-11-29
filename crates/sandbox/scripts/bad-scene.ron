@@ -1,0 +1,6 @@
+[
+    (60, Capture("bad-scene")),
+    (120, LoadPreset("falling-spheres")),
+    (240, Capture("recovered")),
+    (300, Quit),
+]
