@@ -248,6 +248,9 @@ dependencies = [
 [[package]]
 name = "presets"
 version = "0.1.0"
+dependencies = [
+ "physics-core",
+]
 
 [[package]]
 name = "proc-macro2"
