@@ -1,4 +1,4 @@
-use glam::{Quat, Vec3};
+use glam::{Mat3, Quat, Vec3};
 
 use crate::body::RigidBody;
 use crate::solver::contact::Contact;
@@ -147,7 +147,8 @@ impl Constraint {
 
 /// What the solver needs from one side of a constraint, copied out of its
 /// owner so that rigid bodies, the static world, and later cloth particles
-/// share one solver path.
+/// share one solver path. The world inverse inertia is built at load time,
+/// so a view takes one correction and is then stored.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BodyView {
     pub position: Vec3,
@@ -155,7 +156,7 @@ pub(crate) struct BodyView {
     pub linear_velocity: Vec3,
     pub angular_velocity: Vec3,
     pub inverse_mass: f32,
-    pub inverse_inertia_local: Vec3,
+    pub inverse_inertia: Mat3,
 }
 
 impl BodyView {
@@ -165,7 +166,7 @@ impl BodyView {
         linear_velocity: Vec3::ZERO,
         angular_velocity: Vec3::ZERO,
         inverse_mass: 0.0,
-        inverse_inertia_local: Vec3::ZERO,
+        inverse_inertia: Mat3::ZERO,
     };
 
     pub fn load(bodies: &[RigidBody], body: BodyRef) -> Self {
@@ -179,7 +180,7 @@ impl BodyView {
                     linear_velocity: b.linear_velocity,
                     angular_velocity: b.angular_velocity,
                     inverse_mass: b.inverse_mass,
-                    inverse_inertia_local: b.inverse_inertia_local,
+                    inverse_inertia: world_inverse_inertia(b.orientation, b.inverse_inertia_local),
                 }
             }
         }
@@ -203,15 +204,10 @@ impl BodyView {
         self.inverse_mass > 0.0
     }
 
-    pub fn inverse_inertia_world(&self, v: Vec3) -> Vec3 {
-        let q = self.orientation;
-        q * (self.inverse_inertia_local * (q.inverse() * v))
-    }
-
     /// w = 1/m + (r x n)^T I^-1 (r x n), Mueller et al. 2020, eq. 2 and 3.
     pub fn generalized_inverse_mass(&self, r: Vec3, n: Vec3) -> f32 {
-        let rn = self.orientation.inverse() * r.cross(n);
-        self.inverse_mass + rn.dot(self.inverse_inertia_local * rn)
+        let rn = r.cross(n);
+        self.inverse_mass + rn.dot(self.inverse_inertia * rn)
     }
 
     pub fn point_velocity(&self, r: Vec3) -> Vec3 {
@@ -231,7 +227,7 @@ impl BodyView {
         let dx = p * self.inverse_mass;
         self.position += dx;
         self.linear_velocity += dx * inv_h;
-        let dtheta = self.inverse_inertia_world(r.cross(p));
+        let dtheta = self.inverse_inertia * r.cross(p);
         let q = self.orientation;
         let spin = Quat::from_xyzw(dtheta.x, dtheta.y, dtheta.z, 0.0) * q;
         self.orientation = (q + spin * 0.5).normalize();
@@ -243,8 +239,23 @@ impl BodyView {
             return;
         }
         self.linear_velocity += p * self.inverse_mass;
-        self.angular_velocity += self.inverse_inertia_world(r.cross(p));
+        self.angular_velocity += self.inverse_inertia * r.cross(p);
     }
+}
+
+/// R diag(inv) R^T, which is diag(inv) itself when all three principal
+/// moments are equal, as for spheres and cubes.
+fn world_inverse_inertia(orientation: Quat, inv: Vec3) -> Mat3 {
+    if inv.x == inv.y && inv.y == inv.z {
+        return Mat3::from_diagonal(inv);
+    }
+    let rotation = Mat3::from_quat(orientation);
+    let scaled = Mat3::from_cols(
+        rotation.x_axis * inv.x,
+        rotation.y_axis * inv.y,
+        rotation.z_axis * inv.z,
+    );
+    scaled * rotation.transpose()
 }
 
 /// XPBD update for a violation `c` along unit `n`, which moves `a` along -n
