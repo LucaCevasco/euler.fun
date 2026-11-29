@@ -120,7 +120,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - [x] Root's clean verdict at the exact head SHA.
 - [x] Skipped in Claude Code. Bugbot triage, no forge.
 - [x] Rebased onto `main` after the verdict, patch-id unchanged.
-- [ ] The operator runs `git merge --ff-only e0-foundation` on `main`.
+- [x] The operator runs `git merge --ff-only e0-foundation` on `main`.
 
 ## Add the XPBD solver and rigid contacts (E1)
 
@@ -177,7 +177,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - [x] Root's clean verdict at the exact head SHA.
 - [x] Skipped in Claude Code. Bugbot triage, no forge.
 - [x] Rebased onto `e0-foundation` after the verdict, patch-id unchanged.
-- [ ] The operator merges `e1-solver` into `main` with `--ff-only` after E0.
+- [x] The operator merges `e1-solver` into `main` with `--ff-only` after E0.
 
 ## Build the visual sandbox (E2)
 
@@ -231,14 +231,14 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 - [x] Copy the screenshots from lanes 2, 8, and 9 into `docs/review/e2-review-<slug>.png`.
 - [x] Record a 30 to 60 second video of the sandbox with `screencapture -v`. Save it as `docs/review/e2-review.mp4`. Recorded at `a77c388` from `demo.ron`, 39.7 s, converted to 1080p HEVC with `avconvert` (73 MB), kept out of git.
-- [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
+- [x] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
 
 **Merge.**
 
 - [x] Root's clean verdict at the exact head SHA. All ten lanes passed again at `a77c388`, the head before this docs-only commit.
 - [x] Skipped in Claude Code. Bugbot triage, no forge.
 - [x] Rebased onto `e1-solver` after the verdict, patch-id unchanged.
-- [ ] The operator merges `e2-sandbox` into `main` with `--ff-only` after E1.
+- [x] The operator merges `e2-sandbox` into `main` with `--ff-only` after E1. Done at `8673cd0` on the operator's word, then pushed to `origin`, which is `github.com/LucaCevasco/euler.fun`.
 
 ## Add joints, mouse grab, presets, and scene files (E3)
 
