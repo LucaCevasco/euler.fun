@@ -14,7 +14,7 @@ use sandbox::app::{App, TickRecord, UiCommand};
 use sandbox::script::Script;
 use serde::Serialize;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId, WindowLevel};
@@ -24,6 +24,8 @@ const USAGE: &str = "usage: sandbox [--preset <name>] [--script <file.ron>] [--c
 /// hung, and the run fails rather than waiting forever.
 const SCRIPT_GRACE_FRAMES: u64 = 600;
 const WINDOW_TIMEOUT: Duration = Duration::from_secs(10);
+/// Top-left corner of a scripted run's window, in points.
+const SCRIPTED_ORIGIN: (f64, f64) = (40.0, 60.0);
 
 struct Args {
     preset: String,
@@ -122,10 +124,12 @@ impl Gpu {
             .with_inner_size(LogicalSize::new(1440.0, 900.0));
         if scripted {
             // An occluded window gets no drawables and its frames stall. It
-            // stays inactive so it does not take the keyboard from the user.
+            // stays inactive so it does not take the keyboard from the user,
+            // and at a fixed spot so a screen recording can crop to it.
             attributes = attributes
                 .with_window_level(WindowLevel::AlwaysOnTop)
-                .with_active(false);
+                .with_active(false)
+                .with_position(LogicalPosition::new(SCRIPTED_ORIGIN.0, SCRIPTED_ORIGIN.1));
         }
         let window = Arc::new(
             event_loop
