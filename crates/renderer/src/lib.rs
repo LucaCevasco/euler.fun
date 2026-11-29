@@ -25,6 +25,8 @@ const LIGHT: Vec3 = Vec3::new(-0.35, 1.0, 0.45);
 const PLANE_HALF_SIZE: f32 = 60.0;
 const SELECTED: [f32; 4] = [1.0, 0.62, 0.12, 1.0];
 const JOINT: [f32; 4] = [0.62, 0.66, 0.72, 0.9];
+/// White, so it shows on the selected body it sits on.
+const GRAB: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// Muted linear colors, cycled by body index.
 const PALETTE: [[f32; 4]; 6] = [
     [0.09, 0.36, 0.42, 1.0],
@@ -283,11 +285,11 @@ impl Renderer {
         }
         if let Some(grab) = &frame.current.grab {
             let [a, b] = blend_line(frame.previous.grab.as_ref(), grab);
-            lines.push(LineVertex::new(a, SELECTED));
-            lines.push(LineVertex::new(b, SELECTED));
+            lines.push(LineVertex::new(a, GRAB));
+            lines.push(LineVertex::new(b, GRAB));
             // A stiff grab keeps the anchor within a centimetre of its
             // target, so the line alone would not show.
-            debug_draw::push_cross(lines, b, SELECTED);
+            debug_draw::push_cross(lines, b, 0.12, GRAB);
         }
         if frame.debug.trails {
             for (body, points) in frame.trails {
