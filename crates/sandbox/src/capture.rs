@@ -4,16 +4,20 @@ use std::path::Path;
 
 use physics_core::Snapshot;
 
-/// Writes `<name>.png` from `texture`, which must allow `COPY_SRC`, and
-/// `<name>.json` from `snapshot`. Blocks until the GPU has finished the frame.
-pub fn save(
+#[derive(Clone)]
+pub struct Image {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+/// Reads `texture`, which must allow `COPY_SRC`, back to the CPU. Blocks
+/// until the GPU has finished the frame.
+pub fn read(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
-    dir: &Path,
-    name: &str,
-    snapshot: &Snapshot,
-) -> Result<(), String> {
+) -> Result<Image, String> {
     let (width, height) = (texture.width(), texture.height());
     let padded = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -60,19 +64,27 @@ pub fn save(
             });
         }
     }
+    Ok(Image {
+        width,
+        height,
+        rgba,
+    })
+}
 
+/// Writes `<name>.png` and `<name>.snapshot.json` into `dir`.
+pub fn write(image: &Image, snapshot: &Snapshot, dir: &Path, name: &str) -> Result<(), String> {
     let png_path = dir.join(format!("{name}.png"));
     let file = File::create(&png_path).map_err(|e| format!("{}: {e}", png_path.display()))?;
-    let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
+    let mut encoder = png::Encoder::new(BufWriter::new(file), image.width, image.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
     encoder
         .write_header()
-        .and_then(|mut writer| writer.write_image_data(&rgba))
+        .and_then(|mut writer| writer.write_image_data(&image.rgba))
         .map_err(|e| format!("{}: {e}", png_path.display()))?;
 
-    let json_path = dir.join(format!("{name}.json"));
+    let json_path = dir.join(format!("{name}.snapshot.json"));
     let file = File::create(&json_path).map_err(|e| format!("{}: {e}", json_path.display()))?;
     serde_json::to_writer(BufWriter::new(file), snapshot)
         .map_err(|e| format!("{}: {e}", json_path.display()))

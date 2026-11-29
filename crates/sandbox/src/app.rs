@@ -41,7 +41,7 @@ pub enum UiCommand {
     Spin(f32),
     Zoom(f32),
     SetDebug(DebugView, bool),
-    /// Saves `<name>.png` and `<name>.json` at the end of this frame.
+    /// Saves `<name>.png` and `<name>.snapshot.json` at the end of this frame.
     Capture(String),
     Quit,
 }

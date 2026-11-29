@@ -6,6 +6,7 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use physics_core::Telemetry;
@@ -22,6 +23,7 @@ const USAGE: &str = "usage: sandbox [--preset <name>] [--script <file.ron>] [--c
 /// A script that has not quit this many frames after its last command has
 /// hung, and the run fails rather than waiting forever.
 const SCRIPT_GRACE_FRAMES: u64 = 600;
+const WINDOW_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Args {
     preset: String,
@@ -94,6 +96,8 @@ fn run() -> Result<(), String> {
         start: now,
         last_frame: now,
         frame_times: Vec::new(),
+        writers: Vec::new(),
+        started: false,
         error: None,
     };
     event_loop.run_app(&mut shell).map_err(|e| e.to_string())?;
@@ -145,12 +149,8 @@ impl Gpu {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("the surface does not fit this adapter")?;
-        let capabilities = surface.get_capabilities(&adapter);
-        if !capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            return Err("the surface cannot be read back for capture".to_owned());
-        }
-        config.usage |= wgpu::TextureUsages::COPY_SRC;
-        config.format = capabilities
+        config.format = surface
+            .get_capabilities(&adapter)
             .formats
             .iter()
             .copied()
@@ -183,6 +183,53 @@ impl Gpu {
         })
     }
 
+    fn capture_target(&self) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d {
+                width: self.config.width,
+                height: self.config.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    }
+
+    /// Encodes the scene and then the UI over it into `target`.
+    fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+        primitives: &[egui::ClippedPrimitive],
+        screen: &egui_wgpu::ScreenDescriptor,
+    ) {
+        let view = target.create_view(&Default::default());
+        self.renderer.render(encoder, &view);
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("egui"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.egui_renderer
+            .render(&mut pass.forget_lifetime(), primitives, screen);
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 {
             self.config.width = width;
@@ -205,6 +252,10 @@ struct Shell {
     start: Instant,
     last_frame: Instant,
     frame_times: Vec<f32>,
+    /// PNG writers still encoding off the frame thread.
+    writers: Vec<JoinHandle<Result<(), String>>>,
+    /// Whether the window has shown once and frame 0 has begun.
+    started: bool,
     error: Option<String>,
 }
 
@@ -231,6 +282,8 @@ struct FrameLine {
     ticks: usize,
     paused: bool,
     captures: usize,
+    /// False when the window was covered and got no drawable.
+    presented: bool,
 }
 
 impl ApplicationHandler for Shell {
@@ -277,6 +330,22 @@ impl ApplicationHandler for Shell {
 
 impl Shell {
     fn redraw(&mut self) -> Result<(), String> {
+        if !self.started {
+            // Frames before the window first shows get no drawable and run
+            // unpaced, so the clock and frame 0 start at the first drawable.
+            let gpu = self.gpu.as_ref().expect("redraw before the window exists");
+            match gpu.surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(texture)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => drop(texture),
+                _ if self.start.elapsed() > WINDOW_TIMEOUT => {
+                    return Err("the window never came on screen".to_owned());
+                }
+                _ => return Ok(()),
+            }
+            self.started = true;
+            self.start = Instant::now();
+            self.last_frame = self.start;
+        }
         let frame_start = Instant::now();
         let frame_dt = (frame_start - self.last_frame).as_secs_f32();
         self.last_frame = frame_start;
@@ -337,6 +406,24 @@ impl Shell {
             }
         }
 
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: size,
+            pixels_per_point,
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let commands = gpu.egui_renderer.update_buffers(
+            &gpu.device,
+            &gpu.queue,
+            &mut encoder,
+            &primitives,
+            &screen,
+        );
+        // Captures draw the same frame into a texture of their own, so a
+        // covered window that gets no drawable can still be captured.
+        let capture_target = (!self.app.captures.is_empty()).then(|| gpu.capture_target());
+        if let Some(target) = &capture_target {
+            gpu.draw(&mut encoder, target, &primitives, &screen);
+        }
         let acquire_start = Instant::now();
         let surface_texture = match gpu.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture)
@@ -348,69 +435,37 @@ impl Shell {
             _ => None,
         };
         let acquire = acquire_start.elapsed();
-        let mut captured = 0;
-        if let Some(surface_texture) = surface_texture {
-            let view = surface_texture.texture.create_view(&Default::default());
-            let mut encoder = gpu.device.create_command_encoder(&Default::default());
-            gpu.renderer.render(&mut encoder, &view);
-            let screen = egui_wgpu::ScreenDescriptor {
-                size_in_pixels: size,
-                pixels_per_point,
-            };
-            let commands = gpu.egui_renderer.update_buffers(
-                &gpu.device,
-                &gpu.queue,
-                &mut encoder,
-                &primitives,
-                &screen,
-            );
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("egui"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            gpu.egui_renderer
-                .render(&mut pass.forget_lifetime(), &primitives, &screen);
-            gpu.queue
-                .submit(commands.into_iter().chain([encoder.finish()]));
+        if let Some(surface_texture) = &surface_texture {
+            gpu.draw(&mut encoder, &surface_texture.texture, &primitives, &screen);
+        }
+        gpu.queue
+            .submit(commands.into_iter().chain([encoder.finish()]));
+        let captured = self.app.captures.len();
+        if let Some(target) = &capture_target {
+            let dir = self
+                .capture_dir
+                .as_deref()
+                .ok_or("the script captures but --capture is not set")?;
+            let image = capture::read(&gpu.device, &gpu.queue, target)?;
             for name in self.app.captures.drain(..) {
-                let dir = self
-                    .capture_dir
-                    .as_deref()
-                    .ok_or("the script captures but --capture is not set")?;
-                capture::save(
-                    &gpu.device,
-                    &gpu.queue,
-                    &surface_texture.texture,
-                    dir,
-                    &name,
-                    &self.app.current,
-                )?;
-                captured += 1;
+                let (image, snapshot, dir) =
+                    (image.clone(), self.app.current.clone(), dir.to_owned());
+                self.writers.push(std::thread::spawn(move || {
+                    capture::write(&image, &snapshot, &dir, &name)
+                }));
             }
+        }
+        let presented = surface_texture.is_some();
+        if let Some(surface_texture) = surface_texture {
             gpu.window.pre_present_notify();
             gpu.queue.present(surface_texture);
         }
         for id in &output.textures_delta.free {
             gpu.egui_renderer.free_texture(id);
         }
-        if !self.app.captures.is_empty() {
-            return Err("a capture was requested on a frame with no drawable".to_owned());
-        }
 
         let work = frame_start.elapsed().saturating_sub(acquire);
-        self.log_frame(frame_start, frame_dt, work, captured)?;
+        self.log_frame(frame_start, frame_dt, work, captured, presented)?;
         self.frame += 1;
         if let Some(script) = &self.script
             && self.frame > script.last_frame() + SCRIPT_GRACE_FRAMES
@@ -426,6 +481,7 @@ impl Shell {
         frame_dt: f32,
         work: Duration,
         captures: usize,
+        presented: bool,
     ) -> Result<(), String> {
         let wall_time = (frame_start - self.start).as_secs_f64();
         self.frame_times.push(frame_dt * 1000.0);
@@ -454,6 +510,7 @@ impl Shell {
                     ticks: ticks.len(),
                     paused: self.app.paused,
                     captures,
+                    presented,
                 },
             )?;
         }
@@ -463,6 +520,9 @@ impl Shell {
     }
 
     fn finish(mut self) -> Result<(), String> {
+        for writer in self.writers {
+            writer.join().map_err(|_| "a capture writer panicked")??;
+        }
         if let Some(out) = self.telemetry.as_mut() {
             out.flush().map_err(|e| e.to_string())?;
         }
