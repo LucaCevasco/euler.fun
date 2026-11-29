@@ -2,7 +2,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use physics_core::{
-    BodyType, FixedStepper, Integrator, Quat, RigidBodyBuilder, Vec3, World, WorldConfig,
+    BodyRef, BodyType, Constraint, FixedStepper, Integrator, Quat, RigidBodyBuilder, Vec3, World,
+    WorldConfig,
 };
 
 const Y0: f32 = 10.0;
@@ -275,16 +276,67 @@ fn fixed_stepper_drops_time_past_the_clamp() {
     assert_eq!(stepper.advance(&mut world, 1.0 / 60.0), 2);
 }
 
+/// Boxes stacked on a floor plane, a lattice of spheres dropped onto them,
+/// and a pendulum that swings into the stack, so every contact pair type and
+/// a joint take part.
+fn contact_scene() -> World {
+    let mut world = World::default();
+    world.spawn(RigidBodyBuilder::plane(Vec3::Y, 0.0).build());
+    for k in 0..3 {
+        world.spawn(
+            RigidBodyBuilder::cuboid(Vec3::splat(0.5))
+                .position(Vec3::new(0.0, 0.5 + k as f32, 0.0))
+                .orientation(Quat::from_rotation_y(0.2 * k as f32))
+                .build(),
+        );
+    }
+    for i in 0..27 {
+        let (x, y, z) = ((i % 3) as f32, (i / 9) as f32, ((i / 3) % 3) as f32);
+        world.spawn(
+            RigidBodyBuilder::sphere(0.2)
+                .position(Vec3::new(0.5 * x - 0.45, 4.0 + 0.5 * y, 0.5 * z - 0.4))
+                .build(),
+        );
+    }
+    let bob = world.spawn(
+        RigidBodyBuilder::cuboid(Vec3::splat(0.2))
+            .position(Vec3::new(-2.5, 4.0, 0.0))
+            .build(),
+    );
+    world.add_constraint(Constraint::distance(
+        BodyRef::Rigid(bob),
+        Vec3::ZERO,
+        BodyRef::Static,
+        Vec3::new(0.0, 4.0, 0.0),
+        2.5,
+        0.0,
+    ));
+    world
+}
+
 #[test]
 fn same_input_same_bits() {
-    let run = || {
-        let mut world = mixed_scene();
-        for _ in 0..600 {
-            world.step();
-        }
-        state_bits(&world)
-    };
-    assert_eq!(run(), run());
+    for (name, scene) in [
+        ("mixed", mixed_scene as fn() -> World),
+        ("contact", contact_scene),
+    ] {
+        let run = || {
+            let mut world = scene();
+            let mut contacts = 0;
+            for _ in 0..600 {
+                world.step();
+                contacts += world.contacts().len();
+            }
+            (state_bits(&world), contacts)
+        };
+        let (bits, contacts) = run();
+        assert!(contacts > 0, "{name} scene made no contacts");
+        assert!(
+            bits.iter().all(|&b| f32::from_bits(b).is_finite()),
+            "{name} scene went non-finite"
+        );
+        assert_eq!(bits, run().0, "{name} scene differs between runs");
+    }
 }
 
 thread_local! {
@@ -315,25 +367,28 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 #[test]
 fn step_does_not_allocate() {
-    let mut world = mixed_scene();
+    let mut world = contact_scene();
     for i in 0..1000 {
         world.spawn(
             RigidBodyBuilder::sphere(0.25)
-                .position(Vec3::new(i as f32, 10.0, 0.0))
+                .position(Vec3::new(10.0 + i as f32, 10.0, 0.0))
                 .build(),
         );
     }
-    // Warm-up ticks size the broad phase and contact buffers, which then keep
-    // their capacity.
-    for _ in 0..10 {
+    // Warm-up ticks land the falling spheres and size the broad phase and
+    // contact buffers, which then keep their capacity.
+    for _ in 0..240 {
         world.step();
     }
     let mut stepper = FixedStepper::default();
     let before = ALLOCATIONS.with(Cell::get);
-    for _ in 0..10 {
+    let mut contacts = 0;
+    for _ in 0..30 {
         world.step();
         stepper.advance(&mut world, 1.0 / 60.0);
+        contacts += world.contacts().len();
     }
     let allocations = ALLOCATIONS.with(Cell::get) - before;
+    assert!(contacts > 0, "no contacts while counting");
     assert_eq!(allocations, 0, "step allocated {allocations} times");
 }
