@@ -42,6 +42,10 @@ pub struct World {
     pub config: WorldConfig,
     pub bodies: Vec<RigidBody>,
     pub constraints: Vec<Constraint>,
+    /// A temporary joint, such as the cursor's hold on a body, solved after
+    /// `constraints`. Kept apart so adding and dropping it never shifts a
+    /// `ConstraintId`, and so a saved scene leaves it out.
+    pub grab: Option<Constraint>,
     pub tick: u64,
     broad_phase: BroadPhase,
     contacts: Vec<Constraint>,
@@ -53,6 +57,7 @@ impl World {
             config,
             bodies: Vec::new(),
             constraints: Vec::new(),
+            grab: None,
             tick: 0,
             broad_phase: BroadPhase::default(),
             contacts: Vec::new(),
@@ -125,6 +130,7 @@ impl World {
             solve_substep(
                 &mut self.bodies,
                 &mut self.constraints,
+                self.grab.as_mut_slice(),
                 &mut self.contacts,
                 solver_iterations,
                 h,

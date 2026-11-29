@@ -2,8 +2,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use physics_core::{
-    BodyRef, BodyType, Constraint, FixedStepper, Integrator, Quat, RigidBodyBuilder, Vec3, World,
-    WorldConfig,
+    BodyId, BodyRef, BodyType, Constraint, FixedStepper, Integrator, Quat, RigidBodyBuilder, Vec3,
+    World, WorldConfig,
 };
 
 const Y0: f32 = 10.0;
@@ -399,6 +399,25 @@ fn step_does_not_allocate() {
                 .build(),
         );
     }
+    let hung = world.spawn(
+        RigidBodyBuilder::sphere(0.1)
+            .position(Vec3::new(-5.0, 2.0, 0.0))
+            .build(),
+    );
+    world.add_constraint(Constraint::spring(
+        BodyRef::Rigid(hung),
+        Vec3::ZERO,
+        BodyRef::Static,
+        Vec3::new(-5.0, 3.0, 0.0),
+        1.0,
+        50.0,
+    ));
+    world.grab = Some(Constraint::grab(
+        BodyId(1),
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::new(0.0, 1.5, 0.0),
+        1e-4,
+    ));
     // Warm-up ticks land the falling spheres and size the broad phase and
     // contact buffers, which then keep their capacity.
     for _ in 0..240 {

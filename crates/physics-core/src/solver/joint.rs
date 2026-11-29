@@ -1,11 +1,39 @@
 use glam::Vec3;
 
 use crate::body::RigidBody;
-use crate::solver::constraint::{BodyRef, BodyView, correct_position};
+use crate::solver::constraint::{BodyRef, BodyView, Constraint, correct_position};
+use crate::world::BodyId;
 
 /// Below this separation the direction between anchors is undefined and the
 /// joint already holds.
 const MIN_SEPARATION: f32 = 1e-9;
+
+impl Constraint {
+    /// A distance joint of stiffness `stiffness` in N/m. XPBD compliance is
+    /// the inverse stiffness, so a spring needs no solver path of its own.
+    pub fn spring(
+        a: BodyRef,
+        local_a: Vec3,
+        b: BodyRef,
+        local_b: Vec3,
+        rest_length: f32,
+        stiffness: f32,
+    ) -> Self {
+        Self::distance(a, local_a, b, local_b, rest_length, 1.0 / stiffness)
+    }
+
+    /// Holds `local_point` of `body` at the world point `target`, as
+    /// `World::grab` does for the cursor.
+    pub fn grab(body: BodyId, local_point: Vec3, target: Vec3, compliance: f32) -> Self {
+        Self::attachment(
+            BodyRef::Rigid(body),
+            local_point,
+            BodyRef::Static,
+            target,
+            compliance,
+        )
+    }
+}
 
 /// C = |p_a - p_b| - rest_length along n = (p_a - p_b) / |p_a - p_b|, which
 /// covers both the distance joint and the attachment at rest length zero.
