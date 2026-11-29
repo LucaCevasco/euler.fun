@@ -148,12 +148,23 @@ impl FixedStepper {
     /// Time past `max_ticks_per_frame` is dropped so a long hitch cannot
     /// snowball into ever longer frames.
     pub fn advance(&mut self, world: &mut World, frame_dt: f32) -> u32 {
+        self.advance_with(world, frame_dt, World::step)
+    }
+
+    /// `advance` with `tick` run in place of `World::step`, for hosts that
+    /// record every tick. `tick` must step the world exactly once.
+    pub fn advance_with(
+        &mut self,
+        world: &mut World,
+        frame_dt: f32,
+        mut tick: impl FnMut(&mut World),
+    ) -> u32 {
         let dt = world.config.timestep as f64;
         let max_ticks = world.config.max_ticks_per_frame;
         self.accumulator += frame_dt as f64;
         let mut ticks = 0;
         while self.accumulator >= dt && ticks < max_ticks {
-            world.step();
+            tick(world);
             self.accumulator -= dt;
             ticks += 1;
         }

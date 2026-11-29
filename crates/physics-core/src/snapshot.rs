@@ -1,0 +1,59 @@
+use glam::{Quat, Vec3};
+use serde::Serialize;
+
+use crate::body::Collider;
+use crate::solver::Constraint;
+use crate::world::World;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct BodyState {
+    pub collider: Collider,
+    pub position: Vec3,
+    pub orientation: Quat,
+    pub linear_velocity: Vec3,
+    pub angular_velocity: Vec3,
+}
+
+/// A contact of the last substep, as `Contact::point` and `Contact::normal`
+/// report it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ContactState {
+    pub point: Vec3,
+    pub normal: Vec3,
+}
+
+/// The state of a world at the end of one tick, copied out so a viewer can
+/// keep two consecutive ticks and blend them while the world moves on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Snapshot {
+    pub tick: u64,
+    pub bodies: Vec<BodyState>,
+    pub contacts: Vec<ContactState>,
+}
+
+impl World {
+    /// Overwrites `snapshot` with the current state, reusing its allocations.
+    pub fn snapshot_into(&self, snapshot: &mut Snapshot) {
+        snapshot.tick = self.tick;
+        snapshot.bodies.clear();
+        snapshot
+            .bodies
+            .extend(self.bodies.iter().map(|b| BodyState {
+                collider: b.collider,
+                position: b.position,
+                orientation: b.orientation,
+                linear_velocity: b.linear_velocity,
+                angular_velocity: b.angular_velocity,
+            }));
+        snapshot.contacts.clear();
+        snapshot
+            .contacts
+            .extend(self.contacts().iter().filter_map(|c| match c {
+                Constraint::Contact(contact) => Some(ContactState {
+                    point: contact.point(&self.bodies),
+                    normal: contact.normal(),
+                }),
+                Constraint::Distance { .. } | Constraint::Attachment { .. } => None,
+            }));
+    }
+}

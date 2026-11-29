@@ -1,6 +1,8 @@
 use std::f64::consts::TAU;
 
-use physics_core::{BodyId, BodyRef, Constraint, Quat, RigidBodyBuilder, Vec3, World, WorldConfig};
+use physics_core::{
+    BodyId, BodyRef, Constraint, Quat, RigidBodyBuilder, Snapshot, Vec3, World, WorldConfig,
+};
 
 const PIVOT: Vec3 = Vec3::new(0.0, 2.0, 0.0);
 
@@ -280,4 +282,31 @@ fn tower_settles() {
     eprintln!("tower: max speed {speed:.2e} m/s, top drift {drift:.2e} m after 3 s");
     assert!(speed < 0.01, "max speed {speed} m/s");
     assert!(drift < 0.01, "top drift {drift} m");
+}
+
+#[test]
+fn snapshot_reports_resting_contacts() {
+    let half = 0.25;
+    let mut world = World::new(WorldConfig::default());
+    world.spawn(RigidBodyBuilder::plane(Vec3::Y, 0.0).build());
+    let cube = world.spawn(
+        RigidBodyBuilder::cuboid(Vec3::splat(half))
+            .position(Vec3::new(1.0, half, -2.0))
+            .build(),
+    );
+    for _ in 0..120 {
+        world.step();
+    }
+    let mut snapshot = Snapshot::default();
+    world.snapshot_into(&mut snapshot);
+    assert_eq!(snapshot.tick, 120);
+    assert_eq!(snapshot.bodies[1].position, world.body(cube).position);
+    assert_eq!(snapshot.contacts.len(), 4, "{:?}", snapshot.contacts);
+    for contact in &snapshot.contacts {
+        let corner = contact.point - world.body(cube).position;
+        assert!((contact.normal.y.abs() - 1.0).abs() < 1e-6, "{contact:?}");
+        assert!(contact.point.y.abs() < 1e-3, "{contact:?}");
+        assert!((corner.x.abs() - half).abs() < 1e-3, "{contact:?}");
+        assert!((corner.z.abs() - half).abs() < 1e-3, "{contact:?}");
+    }
 }

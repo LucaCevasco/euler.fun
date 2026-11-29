@@ -1,4 +1,5 @@
 use glam::{Quat, Vec3};
+use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyType {
@@ -7,7 +8,7 @@ pub enum BodyType {
     Kinematic,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum Collider {
     Sphere { radius: f32 },
     Box { half_extents: Vec3 },

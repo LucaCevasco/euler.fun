@@ -1,8 +1,9 @@
 use glam::{Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 use crate::body::{BodyType, RigidBody};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Integrator {
     ExplicitEuler,
     #[default]
