@@ -230,12 +230,12 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 **Review gate.** The operator reviews before merge.
 
 - [x] Copy the screenshots from lanes 2, 8, and 9 into `docs/review/e2-review-<slug>.png`.
-- [ ] Record a 30 to 60 second video of the sandbox with `screencapture -v`. Save it as `docs/review/e2-review.mov`.
+- [x] Record a 30 to 60 second video of the sandbox with `screencapture -v`. Save it as `docs/review/e2-review.mp4`. Recorded at `a77c388` from `demo.ron`, 39.7 s, converted to 1080p HEVC with `avconvert` (73 MB), kept out of git.
 - [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
 
 **Merge.**
 
-- [ ] Root's clean verdict at the exact head SHA.
+- [x] Root's clean verdict at the exact head SHA. All ten lanes passed again at `a77c388`, the head before this docs-only commit.
 - [x] Skipped in Claude Code. Bugbot triage, no forge.
 - [x] Rebased onto `e1-solver` after the verdict, patch-id unchanged.
 - [ ] The operator merges `e2-sandbox` into `main` with `--ff-only` after E1.
@@ -293,7 +293,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 **Review gate.** The operator reviews before merge.
 
 - [ ] Copy the screenshots from lanes 2, 3, and 7 into `docs/review/e3-review-<slug>.png`.
-- [ ] Record a 30 to 60 second video of Chaos Theory, Newton's Cradle, and a mouse grab with `screencapture -v`. Save it as `docs/review/e3-review.mov`.
+- [ ] Record a 30 to 60 second video of Chaos Theory, Newton's Cradle, and a mouse grab with `screencapture -v`. Save it as `docs/review/e3-review.mp4`.
 - [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
 
 **Merge.**
@@ -356,7 +356,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 **Review gate.** The operator reviews before merge.
 
 - [ ] Copy the screenshots from lanes 3, 5, and 6 into `docs/review/e4-review-<slug>.png`.
-- [ ] Record a 30 to 60 second video of Gravity Net at 4 kg and at 200 kg with `screencapture -v`. Save it as `docs/review/e4-review.mov`.
+- [ ] Record a 30 to 60 second video of Gravity Net at 4 kg and at 200 kg with `screencapture -v`. Save it as `docs/review/e4-review.mp4`.
 - [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
 
 **Merge.**
@@ -399,7 +399,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 ## Appendix C. Risks
 
 - No control skill drives a native window (E2 to E4). The `--script` replay and `--capture` readback are the control surface. The owner watches that the scripted path and the hand path stay one code path, which E2's `script_replay_matches_direct_api` guards.
-- `screencapture -v` needs the macOS Screen Recording permission for the terminal (E2 to E4). The owner asks the operator to grant it before the first review gate. `ffmpeg` is not installed, so videos ship as `.mov`.
+- `screencapture -v` needs the macOS Screen Recording permission for the terminal (E2 to E4). The owner asks the operator to grant it before the first review gate. `ffmpeg` is not installed. `avconvert -p PresetHEVC1920x1080` turns the raw `.mov` into an `.mp4` about a quarter the size. Videos stay out of git because even 540p runs over 30 MB.
 - Byte-identical regression lanes assume deterministic f32 math on one machine (E1 to E4). Any parallel reduction or hash-ordered iteration breaks them. The owner keeps the tick single-threaded and iterates in index order, as the spec requires for the MVP.
 - Friction and stacking weak spots measured in E1 (E3, E4). A cube on a 15 degree slope creeps at 3.9e-3 m/s, because static friction lives in the velocity pass. A tower with ±1 mm and ±1 mrad start offsets reached 1.33e-2 m/s after 3 s in the worst of 8 seeds, over the 0.01 bound that the aligned tower meets. The aligned tower's top drifts 4.6 cm over 30 s. The fix candidate is holding slip in position for contacts that stuck in the previous substep. E4's lane 8 watches it.
 - Codegen partitioning moves bench numbers by about 5 percent with no source change (E3, E4). E2's crowd tick read 4.5 percent slower than E1 with `step()` untouched, and both matched at 3.52 ms with `codegen-units = 1`. A unit that grows `physics-core` can cross the 5 percent rule with no real regression. The fix candidate is benching with `codegen-units = 1` on both sides.
