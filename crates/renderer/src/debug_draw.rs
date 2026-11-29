@@ -37,15 +37,13 @@ pub fn push_aabb(lines: &mut Vec<LineVertex>, (min, max): (Vec3, Vec3)) {
 }
 
 pub fn push_contact(lines: &mut Vec<LineVertex>, contact: &ContactState) {
+    push_cross(lines, contact.point, CONTACT);
+}
+
+pub fn push_cross(lines: &mut Vec<LineVertex>, point: Vec3, color: [f32; 4]) {
     for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
-        lines.push(LineVertex::new(
-            contact.point - axis * CONTACT_SIZE,
-            CONTACT,
-        ));
-        lines.push(LineVertex::new(
-            contact.point + axis * CONTACT_SIZE,
-            CONTACT,
-        ));
+        lines.push(LineVertex::new(point - axis * CONTACT_SIZE, color));
+        lines.push(LineVertex::new(point + axis * CONTACT_SIZE, color));
     }
 }
 

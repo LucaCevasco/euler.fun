@@ -285,6 +285,9 @@ impl Renderer {
             let [a, b] = blend_line(frame.previous.grab.as_ref(), grab);
             lines.push(LineVertex::new(a, SELECTED));
             lines.push(LineVertex::new(b, SELECTED));
+            // A stiff grab keeps the anchor within a centimetre of its
+            // target, so the line alone would not show.
+            debug_draw::push_cross(lines, b, SELECTED);
         }
         if frame.debug.trails {
             for (body, points) in frame.trails {
