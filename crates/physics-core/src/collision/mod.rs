@@ -38,7 +38,6 @@ pub(crate) fn bounds(body: &RigidBody, margin: f32) -> Option<Aabb> {
     })
 }
 
-/// Radius of the sphere around the center that holds the collider.
 pub(crate) fn bounding_radius(collider: &Collider) -> f32 {
     match *collider {
         Collider::Sphere { radius } => radius,

@@ -97,7 +97,7 @@ fn zero_gravity() -> World {
 }
 
 /// Sphere a moves at `speed` toward sphere b at rest, both of unit mass.
-/// Returns the velocities after `seconds`, long past the impact.
+/// Returns the velocities after 2 s, long past the impact.
 fn head_on(restitution: f32, speed: f32) -> (Vec3, Vec3) {
     let mut world = zero_gravity();
     let ball = |x: f32, v: f32| {

@@ -136,7 +136,7 @@ impl Constraint {
         }
     }
 
-    /// Joints have no velocity pass yet. Joint damping would go here.
+    /// Joints have no velocity pass.
     pub(crate) fn solve_velocity(&self, bodies: &mut [RigidBody], h: f32, gravity: Vec3) {
         match self {
             Self::Distance { .. } | Self::Attachment { .. } => {}
