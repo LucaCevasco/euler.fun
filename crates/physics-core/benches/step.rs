@@ -1,5 +1,5 @@
 use criterion::{Criterion, criterion_group, criterion_main};
-use physics_core::{RigidBodyBuilder, Vec3, World, WorldConfig};
+use physics_core::{RigidBodyBuilder, Scene, Vec3, World, WorldConfig};
 use std::hint::black_box;
 
 #[path = "../examples/common/crowd_scene.rs"]
@@ -47,5 +47,20 @@ fn crowd_1000(c: &mut Criterion) {
     assert!(!world.contacts().is_empty(), "the pile has no contacts");
 }
 
-criterion_group!(benches, step_1000_free_bodies, crowd_1000);
+/// Reads, parses, validates, and builds the largest preset file, the
+/// 1000-sphere crowd.
+fn scene_load(c: &mut Criterion) {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/scenes/crowd.json"
+    );
+    c.bench_function("scene_load", |b| {
+        b.iter(|| {
+            let text = std::fs::read_to_string(black_box(path)).unwrap();
+            Scene::from_json(&text).unwrap().build().unwrap()
+        })
+    });
+}
+
+criterion_group!(benches, step_1000_free_bodies, crowd_1000, scene_load);
 criterion_main!(benches);
