@@ -11,7 +11,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 The program runs `pstack/skills/poteto-mode/playbooks/autopilot-stack.md`, because the units are sequenced and coupled and the operator lands them. Every unit stops at stack-ready. The operator reviews and merges each branch into `main` bottom-up. E2, E3, and E4 are review-gated.
 
-This plan wins where it differs from `docs/SPEC.md`. The deltas are these. XPBD arrives in E1 instead of phase 3, and tearing arrives in E4 instead of phase 5. `RigidBody` gains `prev_position` and `prev_orientation`, and `inverse_inertia_local` is a principal-axis `Vec3` instead of a `Mat3`. Solver defaults wait on the E1 prototype instead of the spec's 2 substeps and 8 iterations. Scene files store the tick rate in Hz instead of a `timestep` float.
+This plan wins where it differs from `docs/SPEC.md`. The deltas are these. XPBD arrives in E1 instead of phase 3, and tearing arrives in E4 instead of phase 5. `RigidBody` gains `prev_position` and `prev_orientation`, and `inverse_inertia_local` is a principal-axis `Vec3` instead of a `Mat3`. Solver defaults are 10 substeps of 1 iteration, from the E1 prototype, instead of the spec's 2 substeps and 8 iterations. Velocities take each positional correction divided by h as it lands, instead of differencing `prev_*`, because differencing f32 positions breaks the free-fall closed form. Static friction lives in the velocity pass. Scene files store the tick rate in Hz instead of a `timestep` float.
 
 The repository is local with no remote yet, so a unit is a branch (`e0-foundation` and so on), not a forge PR. Each branch is based on the one before it. If the operator adds a GitHub remote, each branch becomes a PR with the same section as its body.
 
@@ -128,55 +128,55 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 **Files.**
 
-- [ ] Create `crates/physics-core/src/solver/{mod.rs,constraint.rs,contact.rs,joint.rs}`.
-- [ ] Create `crates/physics-core/src/collision/{mod.rs,broad.rs,narrow.rs}`.
-- [ ] Edit `world.rs` to run the substep loop.
-- [ ] Create `crates/physics-core/tests/contacts.rs` and examples `drop.rs`, `stack.rs`, `pendulum.rs`, `slide.rs`, `crowd.rs`.
-- [ ] Edit `benches/step.rs` with the 1000-sphere scene.
+- [x] Create `crates/physics-core/src/solver/{mod.rs,constraint.rs,contact.rs,joint.rs}`.
+- [x] Create `crates/physics-core/src/collision/{mod.rs,broad.rs,narrow.rs}`.
+- [x] Edit `world.rs` to run the substep loop.
+- [x] Create `crates/physics-core/tests/contacts.rs` and examples `drop.rs`, `stack.rs`, `pendulum.rs`, `slide.rs`, `crowd.rs`.
+- [x] Edit `benches/step.rs` with the 1000-sphere scene.
 
 **Build.**
 
-- [ ] Data shape first. `BodyRef` is `Rigid(BodyId)` or `Static`, and E4 adds `Particle(ParticleId)`. `Constraint` is an enum over `Distance`, `Attachment`, and `Contact`. Each variant stores its `BodyRef`s, local anchor points, compliance, and its Lagrange multiplier. One `solve_position` per variant uses the generalized inverse mass `w = 1/m + (r × n)ᵀ I⁻¹ (r × n)`. That formula is what lets cloth particles join the same solver later.
-- [ ] `World::step` runs the spec section 5 pipeline as Müller 2020 algorithm 2. Each substep predicts with semi-implicit Euler, solves positions, derives velocities from `prev_*`, then solves velocities for restitution and dynamic friction.
-- [ ] Broad phase is sweep and prune on AABBs along the axis of largest variance. Narrow phase does sphere-sphere, sphere-plane, sphere-OBB, OBB-plane, and SAT box-box with contact manifolds.
-- [ ] Prototype first. Measure stacking stability at the spec default (2 substeps, 8 iterations) against Müller's choice (20 substeps, 1 iteration), then set the `WorldConfig` default from the result. Record it in Appendix A.
+- [x] Data shape first. `BodyRef` is `Rigid(BodyId)` or `Static`, and E4 adds `Particle(ParticleId)`. `Constraint` is an enum over `Distance`, `Attachment`, and `Contact`. Each variant stores its `BodyRef`s, local anchor points, compliance, and its Lagrange multiplier. One `solve_position` per variant uses the generalized inverse mass `w = 1/m + (r × n)ᵀ I⁻¹ (r × n)`. That formula is what lets cloth particles join the same solver later.
+- [x] `World::step` runs the spec section 5 pipeline as Müller 2020 algorithm 2. Each substep predicts with semi-implicit Euler, solves positions, derives velocities from `prev_*`, then solves velocities for restitution and dynamic friction.
+- [x] Broad phase is sweep and prune on AABBs along the axis of largest variance. Narrow phase does sphere-sphere, sphere-plane, sphere-OBB, OBB-plane, and SAT box-box with contact manifolds.
+- [x] Prototype first. Measure stacking stability at the spec default (2 substeps, 8 iterations) against Müller's choice (20 substeps, 1 iteration), then set the `WorldConfig` default from the result. Record it in Appendix A.
 
 **You see.**
 
-- [ ] `cargo run --release -p physics-core --example stack` prints a 10-box tower settling with max speed under 0.01 m/s after 3 s.
+- [x] `cargo run --release -p physics-core --example stack` prints a 10-box tower settling with max speed under 0.01 m/s after 3 s.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] `tests/contacts.rs` gains `elastic_head_on_swaps_velocities`. Equal spheres at restitution 1 exchange velocities with momentum error under 1e-4 and energy error under 1 percent. Run `cargo test -p physics-core`.
-- [ ] `inelastic_loses_expected_energy` checks the post-impact energy against `e²` of the normal kinetic energy, within 2 percent.
-- [ ] `bounce_apex_ratio` drops a sphere at restitution 0.6 and expects the apex ratio near 0.36, within 5 percent.
-- [ ] `friction_stopping_distance` slides a box at μ of 0.3 and expects `v² / (2 μ g)` within 5 percent.
-- [ ] `pendulum_small_angle_period` checks `2π √(L/g)` within 1 percent.
-- [ ] `tower_settles` checks 10 boxes for under 0.01 m/s and under 1 cm of top drift after 3 s.
+- [x] `tests/contacts.rs` gains `elastic_head_on_swaps_velocities`. Equal spheres at restitution 1 exchange velocities with momentum error under 1e-4 and energy error under 1 percent. Run `cargo test -p physics-core`.
+- [x] `inelastic_loses_expected_energy` checks the post-impact energy against `e²` of the normal kinetic energy, within 2 percent.
+- [x] `bounce_apex_ratio` drops a sphere at restitution 0.6 and expects the apex ratio near 0.36, within 5 percent.
+- [x] `friction_stopping_distance` slides a box at μ of 0.3 and expects `v² / (2 μ g)` within 5 percent.
+- [x] `pendulum_small_angle_period` checks `2π √(L/g)` within 1 percent.
+- [x] `tower_settles` checks 10 boxes for under 0.01 m/s and under 1 cm of top drift after 3 s.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Six lanes on `inherit-parent` at the PR head, per the boot recipe. The surface is still the example binaries.
 
-- [ ] Lane 1. Regression lane against trunk. Run the free fall example on E0 and on E1. Save `free-fall-regression.json`. The substep loop changes the step size, so the two runs differ by design. Pass when each matches the discrete closed form at its own step size `h = dt / substeps` within 1e-4 m.
-- [ ] Lane 2. Run `drop` at restitution 0, 0.6, and 1. Save `drop.json`. Pass when apex ratios are near 0, 0.36, and 1 within 5 percent.
-- [ ] Lane 3. Run `stack` for 30 s. Save `stack.json`. Pass when the tower stays standing and its max speed stays under 0.01 m/s from 3 s on.
-- [ ] Lane 4. Run `slide` at μ of 0, 0.3, and 0.8. Save `slide.json`. Pass when stopping distances match the analytic value within 5 percent and μ of 0 never stops.
-- [ ] Lane 5. Run `pendulum` at 5 and 60 degrees. Save `pendulum.json`. Pass when the 5 degree period is within 1 percent of `2π √(L/g)` and the 60 degree period is longer.
-- [ ] Lane 6. Run `crowd`, 1000 spheres in a box, for 10 s. Save `crowd.json`. Pass when no sphere ends below the floor or outside the walls.
+- [x] Lane 1. Regression lane against trunk. Run the free fall example on E0 and on E1. Save `free-fall-regression.json`. The substep loop changes the step size, so the two runs differ by design. Pass when each matches the discrete closed form at its own step size `h = dt / substeps` within 1e-4 m.
+- [x] Lane 2. Run `drop` at restitution 0, 0.6, and 1. Save `drop.json`. Pass when apex ratios are near 0, 0.36, and 1 within 5 percent.
+- [x] Lane 3. Run `stack` for 30 s. Save `stack.json`. Pass when the tower stays standing and its max speed stays under 0.01 m/s from 3 s on.
+- [x] Lane 4. Run `slide` at μ of 0, 0.3, and 0.8. Save `slide.json`. Pass when stopping distances match the analytic value within 5 percent and μ of 0 never stops.
+- [x] Lane 5. Run `pendulum` at 5 and 60 degrees. Save `pendulum.json`. Pass when the 5 degree period is within 1 percent of `2π √(L/g)` and the 60 degree period is longer.
+- [x] Lane 6. Run `crowd`, 1000 spheres in a box, for 10 s. Save `crowd.json`. Pass when no sphere ends below the floor or outside the walls.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. Mean tick time for the 1000-sphere `crowd` scene, plus the E0 free-body bench.
-- [ ] Probe. `cargo bench -p physics-core --bench step` on E0 and on E1, interleaved three times each.
-- [ ] Baseline. Record the E0 free-body number first.
-- [ ] Rule. Run the free-body bench at 1 substep with bodies spread so no AABBs overlap. It fails above 0.1 ms, and the report states its ratio to E0's 8.66 µs, since the broad phase now runs on every tick. A 5 percent rule against E0 would fail by construction, because the default 2 substeps double the integration work. The crowd scene fails above 4 ms per tick, the budget that keeps two 120 Hz ticks inside one 60 FPS frame with room to render.
+- [x] Metric. Mean tick time for the 1000-sphere `crowd` scene, plus the E0 free-body bench.
+- [x] Probe. `cargo bench -p physics-core --bench step` on E0 and on E1, interleaved three times each.
+- [x] Baseline. Record the E0 free-body number first.
+- [x] Rule. Run the free-body bench at 1 substep with bodies spread so no AABBs overlap. It fails above 0.1 ms, and the report states its ratio to E0's 8.66 µs, since the broad phase now runs on every tick. A 5 percent rule against E0 would fail by construction, because the default 2 substeps double the integration work. The crowd scene fails above 4 ms per tick, the budget that keeps two 120 Hz ticks inside one 60 FPS frame with room to render.
 
 **Review gate.** None. E1 is not review-gated.
 
 **Merge.**
 
-- [ ] Root's clean verdict at the exact head SHA.
-- [ ] Skipped in Claude Code. Bugbot triage, no forge.
-- [ ] Rebased onto `e0-foundation` after the verdict, patch-id unchanged.
+- [x] Root's clean verdict at the exact head SHA.
+- [x] Skipped in Claude Code. Bugbot triage, no forge.
+- [x] Rebased onto `e0-foundation` after the verdict, patch-id unchanged.
 - [ ] The operator merges `e1-solver` into `main` with `--ff-only` after E0.
 
 ## Build the visual sandbox (E2)
@@ -194,6 +194,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 - [ ] The renderer reads one immutable `Snapshot` per frame from `physics-core` and interpolates with the stepper's alpha. It never holds a mutable world.
 - [ ] `sandbox` runs winit, wgpu, and egui. It has an orbital camera, a preset list, an inspector for world and body parameters, play, pause, step, reset, and time scale, plus debug draw toggles for AABBs, contacts, normals, and wireframe.
+- [ ] `physics-core` exposes read-only contact points and normals from the last substep for debug draw. E1 keeps them private.
 - [ ] `script.rs` replays a RON list of timed `UiCommand`s (pause, step, set a parameter, camera orbit, toggle, capture, quit). The inspector emits the same `UiCommand`s, so a scripted run and a hand run take one code path.
 - [ ] `capture.rs` reads the swapchain frame back to PNG at the frames the script names. `--telemetry` writes JSON lines each tick.
 
@@ -256,6 +257,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - [ ] `Grab` is a temporary `Attachment` from a picked body point to the cursor ray, created on mouse down and removed on release.
 - [ ] `Scene` matches the spec section 12 JSON with a `version` field, parsed and validated at load. A bad file returns an error naming the field, and the sandbox shows it instead of crashing.
 - [ ] Every preset is a `Scene` value. The sandbox loads presets and files through one path.
+- [ ] A `Scene` can set its own `substeps`. Chaos Theory and Newton's Cradle raise theirs, because XPBD damping at the global default of 10 substeps costs a pendulum about 13 percent of its energy in 20 s, measured in E1.
 - [ ] `assets/scenes/*.json` are generated by serializing the preset `Scene` values, never written by hand, and the world block stores `tickRateHz` instead of `timestep`. The spec's `0.008333333` parses to a different f32 than `1.0 / 120.0`, which would break byte-identical lanes.
 
 **You see.**
@@ -266,7 +268,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 - [ ] `tests/joints.rs` gains `spring_period_matches_k`, which checks `2π √(m/k)` within 2 percent. Run `cargo test --workspace`.
 - [ ] `tests/scene.rs` gains `scene_round_trip`, where load, save, and reload give an identical world hash, and `bad_scene_names_field`.
-- [ ] `double_pendulum_energy_bounded` checks total energy drift under 5 percent over 20 s.
+- [ ] `double_pendulum_energy_bounded` checks total energy drift under 5 percent over 20 s at the Chaos Theory preset's own substep count.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
@@ -371,9 +373,16 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 ## Appendix A. Prototype evidence
 
-No prototype has run yet. Two questions stay open and each is settled inside its unit.
+- Solver defaults, settled in E1 on `e1-solver` at 9c32904. All runs at dt of 1/120 s. More substeps beat more iterations, as Müller 2020 reports. 10 substeps of 1 iteration is the most substeps that keeps the crowd tick under its 4 ms budget with margin.
 
-- Solver defaults. The spec says 2 substeps and 8 iterations. Müller 2020 reports better stacking and energy behavior with many substeps and one iteration. E1 measures both on the `stack` and `pendulum` scenes and sets the default from the result.
+| Substeps / iterations | Tower drift at 3 s | Tower drift at 30 s | 5 degree pendulum amplitude after 20 s | Settled crowd tick |
+|---|---|---|---|---|
+| 2 / 8 | 10.6 mm | 160 mm | 3.52 degrees | not benched |
+| 4 / 2 | 9.8 mm | 92 mm | 4.20 degrees | not benched |
+| 10 / 1 | 4.2 mm | 46 mm | 4.66 degrees | 3.33 ms |
+| 12 / 1 | 1.6 mm | 13 mm | 4.72 degrees | 3.97 ms |
+| 20 / 1 | 0.4 mm | 3 mm | 4.83 degrees | 6.08 ms |
+
 - Newton's Cradle. A Gauss-Seidel position solver spreads the striker's momentum over touching balls instead of passing it to the far ball. E3 tries 1 mm gaps first and records whether lane 3 passes without them.
 - Readback cost. Whether PNG capture from the swapchain stalls the frame enough to break lane 10's frame budget. E2 measures capture-on and capture-off frame times.
 
@@ -392,7 +401,7 @@ No prototype has run yet. Two questions stay open and each is settled inside its
 - No control skill drives a native window (E2 to E4). The `--script` replay and `--capture` readback are the control surface. The owner watches that the scripted path and the hand path stay one code path, which E2's `script_replay_matches_direct_api` guards.
 - `screencapture -v` needs the macOS Screen Recording permission for the terminal (E2 to E4). The owner asks the operator to grant it before the first review gate. `ffmpeg` is not installed, so videos ship as `.mov`.
 - Byte-identical regression lanes assume deterministic f32 math on one machine (E1 to E4). Any parallel reduction or hash-ordered iteration breaks them. The owner keeps the tick single-threaded and iterates in index order, as the spec requires for the MVP.
-- XPBD friction at low substep counts can creep on slopes and in stacks (E1, E4). The owner watches lanes 3 and 4 of E1 and E4's lane 8.
+- Friction and stacking weak spots measured in E1 (E3, E4). A cube on a 15 degree slope creeps at 3.9e-3 m/s, because static friction lives in the velocity pass. A tower with ±1 mm and ±1 mrad start offsets reached 1.33e-2 m/s after 3 s in the worst of 8 seeds, over the 0.01 bound that the aligned tower meets. The aligned tower's top drifts 4.6 cm over 30 s. The fix candidate is holding slip in position for contacts that stuck in the previous substep. E4's lane 8 watches it.
 - wgpu, winit, and egui change APIs between releases (E2). The owner pins exact versions in `Cargo.lock` and picks an egui release whose `egui-wgpu` matches the wgpu version.
 
 ## Appendix D. Links and reading list
