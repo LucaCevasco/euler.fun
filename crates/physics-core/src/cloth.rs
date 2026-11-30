@@ -324,7 +324,6 @@ impl Cloth {
         &self.builder.material
     }
 
-    /// Sets the compliance of every link of `kind`.
     pub fn set_compliance(&mut self, kind: Link, value: f32) {
         *self.builder.material.compliance_mut(kind) = value;
         for link in &mut self.links[kind as usize] {

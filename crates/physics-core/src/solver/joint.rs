@@ -79,7 +79,8 @@ pub(crate) fn solve_point_distance(
 /// `solve_point_distance` between two particles, the bulk of a cloth. It
 /// applies the same XPBD update, but a particle has no orientation or
 /// anchor offset, so it reads the two particles in place instead of through
-/// `BodyView` copies, which cost a third of a cloth tick.
+/// `BodyView` copies, which made an 80 by 80 cloth tick 5.25 ms instead of
+/// 2.44 ms.
 #[inline]
 fn solve_particle_distance(
     particles: &mut [Particle],
