@@ -11,7 +11,7 @@ use physics_core::{BodyState, Collider, Snapshot};
 use wgpu::util::DeviceExt;
 
 pub use camera::OrbitCamera;
-use mesh::{GpuMesh, LineVertex};
+use mesh::{GpuMesh, LineVertex, Vertex};
 use pipeline::{DEPTH_FORMAT, Pipelines, SAMPLES};
 
 pub const BACKGROUND: wgpu::Color = wgpu::Color {
@@ -27,6 +27,7 @@ const SELECTED: [f32; 4] = [1.0, 0.62, 0.12, 1.0];
 const JOINT: [f32; 4] = [0.62, 0.66, 0.72, 0.9];
 /// White, so it shows on the selected body it sits on.
 const GRAB: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const CLOTH: [f32; 4] = [0.16, 0.24, 0.36, 1.0];
 /// Muted linear colors, cycled by body index.
 const PALETTE: [[f32; 4]; 6] = [
     [0.09, 0.36, 0.42, 1.0],
@@ -46,8 +47,9 @@ pub struct DebugFlags {
     pub trails: bool,
 }
 
-/// Bodies, joints, and the grab blend from `previous` to `current` by
-/// `alpha`, and contacts come from `current`.
+/// Bodies, cloth particles, joints, and the grab blend from `previous` to
+/// `current` by `alpha`, and contacts and cloth triangles come from
+/// `current`.
 pub struct Frame<'a> {
     pub previous: &'a Snapshot,
     pub current: &'a Snapshot,
@@ -88,21 +90,23 @@ struct Globals {
 struct Stream {
     buffer: wgpu::Buffer,
     len: u32,
+    usage: wgpu::BufferUsages,
 }
 
 impl Stream {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &wgpu::Device, usage: wgpu::BufferUsages) -> Self {
         Self {
-            buffer: Self::allocate(device, 1 << 16),
+            buffer: Self::allocate(device, 1 << 16, usage),
             len: 0,
+            usage,
         }
     }
 
-    fn allocate(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    fn allocate(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
     }
@@ -110,7 +114,8 @@ impl Stream {
     fn write<T: Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T]) {
         let bytes: &[u8] = bytemuck::cast_slice(items);
         if bytes.len() as u64 > self.buffer.size() {
-            self.buffer = Self::allocate(device, (bytes.len() as u64).next_power_of_two());
+            self.buffer =
+                Self::allocate(device, (bytes.len() as u64).next_power_of_two(), self.usage);
         }
         queue.write_buffer(&self.buffer, 0, bytes);
         self.len = items.len() as u32;
@@ -133,11 +138,14 @@ pub struct Renderer {
     cube: GpuMesh,
     plane: GpuMesh,
     identity: wgpu::Buffer,
+    cloth_instance: wgpu::Buffer,
     sphere_instances: Stream,
     cube_instances: Stream,
     plane_instances: Stream,
     scene_lines: Stream,
     lines: Stream,
+    cloth_vertices: Stream,
+    cloth_indices: Stream,
     targets: Option<Targets>,
     viewport: [f32; 4],
     wireframe: bool,
@@ -152,6 +160,7 @@ struct Scratch {
     planes: Vec<Instance>,
     scene_lines: Vec<LineVertex>,
     lines: Vec<LineVertex>,
+    cloth: Vec<Vertex>,
 }
 
 impl Renderer {
@@ -171,11 +180,14 @@ impl Renderer {
                 resource: globals.as_entire_binding(),
             }],
         });
-        let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("identity"),
-            contents: bytemuck::bytes_of(&Instance::new(Mat4::IDENTITY, [1.0; 4])),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        let instance = |label, color| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::bytes_of(&Instance::new(Mat4::IDENTITY, color)),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        };
+        let vertex = wgpu::BufferUsages::VERTEX;
         Self {
             format,
             pipelines,
@@ -184,12 +196,15 @@ impl Renderer {
             sphere: GpuMesh::new(device, &mesh::sphere(32, 16)),
             cube: GpuMesh::new(device, &mesh::cube()),
             plane: GpuMesh::new(device, &mesh::plane(PLANE_HALF_SIZE)),
-            identity,
-            sphere_instances: Stream::new(device),
-            cube_instances: Stream::new(device),
-            plane_instances: Stream::new(device),
-            scene_lines: Stream::new(device),
-            lines: Stream::new(device),
+            identity: instance("identity", [1.0; 4]),
+            cloth_instance: instance("cloth", CLOTH),
+            sphere_instances: Stream::new(device, vertex),
+            cube_instances: Stream::new(device, vertex),
+            plane_instances: Stream::new(device, vertex),
+            scene_lines: Stream::new(device, vertex),
+            lines: Stream::new(device, vertex),
+            cloth_vertices: Stream::new(device, vertex),
+            cloth_indices: Stream::new(device, wgpu::BufferUsages::INDEX),
             targets: None,
             viewport: [0.0; 4],
             wireframe: false,
@@ -222,6 +237,7 @@ impl Renderer {
             planes,
             scene_lines,
             lines,
+            cloth,
         } = &mut self.scratch;
         spheres.clear();
         cubes.clear();
@@ -310,6 +326,16 @@ impl Renderer {
                 debug_draw::push_normal(lines, contact);
             }
         }
+        mesh::cloth(
+            &frame.previous.particles,
+            &frame.current.particles,
+            &frame.current.triangles,
+            frame.alpha,
+            cloth,
+        );
+        self.cloth_vertices.write(device, queue, cloth);
+        let indices: &[u32] = bytemuck::cast_slice(&frame.current.triangles);
+        self.cloth_indices.write(device, queue, indices);
         self.sphere_instances.write(device, queue, spheres);
         self.cube_instances.write(device, queue, cubes);
         self.plane_instances.write(device, queue, planes);
@@ -370,6 +396,16 @@ impl Renderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..instances.len);
             }
+        }
+        if self.cloth_indices.len > 0 {
+            pass.set_pipeline(&self.pipelines.cloth);
+            pass.set_vertex_buffer(0, self.cloth_vertices.buffer.slice(..));
+            pass.set_vertex_buffer(1, self.cloth_instance.slice(..));
+            pass.set_index_buffer(
+                self.cloth_indices.buffer.slice(..),
+                wgpu::IndexFormat::Uint32,
+            );
+            pass.draw_indexed(0..self.cloth_indices.len, 0, 0..1);
         }
         pass.set_pipeline(&self.pipelines.grid);
         pass.set_vertex_buffer(0, self.plane.vertices.slice(..));

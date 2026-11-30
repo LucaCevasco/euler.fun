@@ -40,17 +40,27 @@ fn vs_mesh(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, ins
     return out;
 }
 
-@fragment
-fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
-    let n = normalize(in.normal);
-    let v = normalize(globals.eye.xyz - in.world);
+fn shade(world: vec3<f32>, normal: vec3<f32>, color: vec3<f32>) -> vec4<f32> {
+    let n = normalize(normal);
+    let v = normalize(globals.eye.xyz - world);
     let l = globals.light.xyz;
     let h = normalize(l + v);
     let sky = mix(vec3<f32>(0.035, 0.035, 0.04), vec3<f32>(0.16, 0.18, 0.22), 0.5 + 0.5 * n.y);
     let diffuse = max(dot(n, l), 0.0) * vec3<f32>(0.95, 0.92, 0.86);
     let specular = pow(max(dot(n, h), 0.0), 60.0) * 0.4;
     let rim = pow(1.0 - max(dot(n, v), 0.0), 4.0) * vec3<f32>(0.10, 0.13, 0.18);
-    return vec4<f32>(in.color.rgb * (sky + diffuse) + specular + rim, 1.0);
+    return vec4<f32>(color * (sky + diffuse) + specular + rim, 1.0);
+}
+
+@fragment
+fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
+    return shade(in.world, in.normal, in.color.rgb);
+}
+
+/// Cloth is drawn from both sides, so the back face takes the flipped normal.
+@fragment
+fn fs_cloth(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade(in.world, select(-in.normal, in.normal, front), in.color.rgb);
 }
 
 /// `style` is line strength, axis strength, unused, and fill opacity.
