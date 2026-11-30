@@ -1,0 +1,10 @@
+[
+    (0, LoadPreset("gravity-net")),
+    (0, Zoom(0.95)),
+    (0, Orbit(yaw: -25.0, pitch: -12.0)),
+    (0, Spin(4.0)),
+    (1680, Reset),
+    (1680, SetMass(1, 200.0)),
+    (1680, SetTearThreshold(0, Some(300.0))),
+    (4080, Quit),
+]

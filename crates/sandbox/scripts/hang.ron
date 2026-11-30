@@ -1,0 +1,6 @@
+[
+    (0, Zoom(1.6)),
+    (0, Orbit(yaw: -20.0, pitch: -20.0)),
+    (3600, Capture("hang")),
+    (3600, Quit),
+]
