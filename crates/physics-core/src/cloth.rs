@@ -484,7 +484,8 @@ impl Cloth {
 
     /// The least upward force any one pin exerts on the cloth through its
     /// links in the last substep, or `None` for a cloth without pins. A pin
-    /// the cloth tore away from reads zero.
+    /// the cloth tore away from reads zero, and one whose links push it
+    /// down, as while a freshly hung cloth first drops, reads below zero.
     pub fn weakest_pin(&self, particles: &[Particle], h: f32) -> Option<f32> {
         let first = self.particles.start;
         let mut lift = vec![0.0; self.particles.len()];
