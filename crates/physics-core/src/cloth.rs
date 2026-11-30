@@ -372,7 +372,10 @@ impl Cloth {
 
     /// Drops every link whose tension in the substep just solved,
     /// -lambda / h^2, passed the tear threshold, with the triangles along
-    /// it.
+    /// it. A torn stretch link also takes the bending links across it,
+    /// which are soft enough to stretch far without tearing and would
+    /// otherwise keep the cloth whole: Gravity Net torn at its corners
+    /// still hung from them at 160 N.
     pub(crate) fn tear(&mut self, h: f32) {
         let Self {
             builder,
@@ -386,14 +389,21 @@ impl Cloth {
             return;
         };
         let limit = -threshold * h * h;
-        for kind in links.iter_mut() {
-            kind.retain(|link| {
-                let keep = link.lambda() >= limit;
+        let mut stretched = 0;
+        for (kind, links) in Link::ALL.into_iter().zip(links.iter_mut()) {
+            links.retain(|link| {
+                let ends = particle_ends(link);
+                let across = kind == Link::Bending
+                    && tearing[..stretched].iter().any(|&torn| bridges(ends, torn));
+                let keep = link.lambda() >= limit && !across;
                 if !keep {
-                    tearing.push(particle_ends(link));
+                    tearing.push(ends);
                 }
                 keep
             });
+            if kind == Link::Stretch {
+                stretched = tearing.len();
+            }
         }
         if tearing.is_empty() {
             return;
@@ -422,6 +432,14 @@ impl Cloth {
         }
         force
     }
+}
+
+/// Whether bending link `[p, q]` spans stretch link `[a, b]`. Both run
+/// from the lower index, and a bending link is two stretch links long in
+/// the same direction.
+fn bridges([p, q]: [u32; 2], [a, b]: [u32; 2]) -> bool {
+    let step = b - a;
+    (p.wrapping_add(step) == a && q == b) || (p == a && q == b + step)
 }
 
 fn particle_ends(link: &Constraint) -> [u32; 2] {

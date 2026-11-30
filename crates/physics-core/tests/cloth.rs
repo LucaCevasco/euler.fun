@@ -248,6 +248,36 @@ fn tearing_does_not_allocate() {
     assert_eq!(allocations, 0, "tearing allocated {allocations} times");
 }
 
+/// A cloth whose corner links tear lets go of its pins entirely, since the
+/// soft bending links across each torn link go with it, and falls.
+#[test]
+fn torn_corners_let_go() {
+    let mut world = World::new(WorldConfig::default());
+    world.spawn_cloth(
+        ClothBuilder::grid(20, 20)
+            .size(3.0, 3.0)
+            .position(Vec3::new(0.0, CLOTH_HEIGHT, 0.0))
+            .mass(10.0)
+            .pin_corners(),
+    );
+    run(&mut world, 2.0);
+    let weight = free_mass(&world) * G;
+    let hanging = world.telemetry().cloth.unwrap();
+    world.cloth_mut(ClothId(0)).set_tear_threshold(Some(10.0));
+    run(&mut world, 1.0);
+    let cloth = world.telemetry().cloth.unwrap();
+    eprintln!(
+        "pins held {:.2} N of {weight:.2} N, then {:?} N after {} links tore; lowest particle {:.3} m, then {:.3} m",
+        hanging.pin_force.y, cloth.pin_force, cloth.torn, hanging.lowest, cloth.lowest
+    );
+    assert!(hanging.pin_force.y > 0.98 * weight);
+    assert_eq!(cloth.pin_force, Vec3::ZERO);
+    assert!(
+        cloth.lowest < hanging.lowest - 0.5,
+        "the cloth did not fall"
+    );
+}
+
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
