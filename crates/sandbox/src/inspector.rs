@@ -9,9 +9,9 @@ const ERROR: Color32 = Color32::from_rgb(255, 110, 110);
 /// More rows would push the telemetry out of reach in a large scene.
 const JOINT_ROWS: usize = 16;
 /// The threshold the Tearing box turns on, the one at which Gravity Net's
-/// 200 kg sphere tears the cloth while a 4 kg one, peaking at 161 N, does
-/// not.
-const TEAR_THRESHOLD: f32 = 300.0;
+/// 200 kg sphere tears through the middle while the links under a 16 kg
+/// one, peaking at 181 N, hold.
+const TEAR_THRESHOLD: f32 = 400.0;
 
 /// The inspector's own state, outside the `App`.
 pub struct Inspector {

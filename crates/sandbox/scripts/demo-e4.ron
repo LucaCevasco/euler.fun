@@ -5,6 +5,6 @@
     (0, Spin(4.0)),
     (1680, Reset),
     (1680, SetMass(1, 200.0)),
-    (1680, SetTearThreshold(0, Some(300.0))),
+    (1680, SetTearThreshold(0, Some(400.0))),
     (4080, Quit),
 ]
