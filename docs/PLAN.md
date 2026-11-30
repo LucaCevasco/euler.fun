@@ -301,7 +301,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - [x] Root's clean verdict at the exact head SHA. The root reran the gates at `d3a2443` (46 tests) and reviewed the diff and screenshots. The ten lanes passed in the owner's run at `d3a2443`. The root's own lane rerun stopped at lane 1 because the display was asleep and no window could come on screen.
 - [x] Skipped in Claude Code. Bugbot triage, no forge.
 - [x] Branched from `main` at `61c144e`, which already holds E2, so no rebase was needed.
-- [ ] The operator merges `e3-joints` into `main` with `--ff-only` after E2.
+- [x] The operator merges `e3-joints` into `main` with `--ff-only` after E2. Merged as PR #2 at `621f8d4`, a merge commit instead of a fast-forward.
 
 ## Simulate cloth and ship Gravity Net (E4)
 
