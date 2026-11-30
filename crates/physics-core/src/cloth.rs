@@ -432,6 +432,30 @@ impl Cloth {
         }
         force
     }
+
+    /// The least upward force any one pin exerts on the cloth through its
+    /// links in the last substep, or `None` for a cloth without pins. A pin
+    /// the cloth tore away from reads zero.
+    pub fn weakest_pin(&self, particles: &[Particle], h: f32) -> Option<f32> {
+        let first = self.particles.start;
+        let mut lift = vec![0.0; self.particles.len()];
+        for link in self.links.iter().flatten() {
+            let [a, b] = particle_ends(link);
+            let [pa, pb] = [a, b].map(|i| &particles[i as usize]);
+            let pull = link.lambda() * (pa.position - pb.position).normalize_or_zero().y / (h * h);
+            match (pa.inverse_mass == 0.0, pb.inverse_mass == 0.0) {
+                (false, true) => lift[(b - first) as usize] += pull,
+                (true, false) => lift[(a - first) as usize] -= pull,
+                _ => {}
+            }
+        }
+        particles[self.particles.start as usize..self.particles.end as usize]
+            .iter()
+            .zip(lift)
+            .filter(|(p, _)| p.inverse_mass == 0.0)
+            .map(|(_, lift)| lift)
+            .reduce(f32::min)
+    }
 }
 
 /// Whether bending link `[p, q]` spans stretch link `[a, b]`. Both run

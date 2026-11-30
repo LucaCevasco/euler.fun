@@ -33,6 +33,8 @@ pub struct ClothTelemetry {
     pub torn: u32,
     /// Height of the lowest particle.
     pub lowest: f32,
+    /// The least upward force any single pin exerts, `None` without pins.
+    pub weakest_pin: Option<f32>,
 }
 
 impl World {
@@ -81,6 +83,11 @@ impl World {
                     .iter()
                     .map(|p| p.position.y)
                     .fold(f32::INFINITY, f32::min),
+                weakest_pin: self
+                    .cloths
+                    .iter()
+                    .filter_map(|c| c.weakest_pin(&self.particles, self.substep()))
+                    .reduce(f32::min),
             }),
         }
     }

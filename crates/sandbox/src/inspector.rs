@@ -462,6 +462,9 @@ fn telemetry(ui: &mut Ui, app: &App, inspector: &Inspector) {
         row("Ang. mom.", vector(t.angular_momentum));
         if let Some(cloth) = t.cloth {
             row("Pin force", vector(cloth.pin_force));
+            if let Some(weakest) = cloth.weakest_pin {
+                row("Weakest pin", format!("{weakest:.3} N"));
+            }
             row("Lowest", format!("{:.3} m", cloth.lowest));
         }
         row("Bodies", app.world.bodies.len().to_string());
