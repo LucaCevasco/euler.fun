@@ -89,6 +89,25 @@ pub(crate) fn collide(a: &RigidBody, b: &RigidBody) -> Option<Manifold> {
     }
 }
 
+/// A particle as a sphere of radius `radius` against `body`, with the
+/// normal from the particle to the body.
+pub(crate) fn collide_particle(position: Vec3, radius: f32, body: &RigidBody) -> Option<Manifold> {
+    match body.collider {
+        Collider::Sphere { radius: rb } => sphere_sphere(position, radius, body.position, rb),
+        Collider::Box { half_extents } => sphere_box(
+            position,
+            radius,
+            body.position,
+            body.orientation,
+            half_extents,
+        ),
+        Collider::Plane { normal, offset } => {
+            let (n, d) = world_plane(body, normal, offset);
+            sphere_plane(position, radius, n, d)
+        }
+    }
+}
+
 fn sphere_sphere(ca: Vec3, ra: f32, cb: Vec3, rb: f32) -> Option<Manifold> {
     let delta = cb - ca;
     let distance = delta.length();

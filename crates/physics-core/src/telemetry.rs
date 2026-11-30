@@ -3,7 +3,8 @@ use serde::Serialize;
 
 use crate::world::World;
 
-/// Bodies with zero inverse mass are excluded because their mass is infinite.
+/// Bodies and particles with zero inverse mass are excluded because their
+/// mass is infinite.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Telemetry {
     pub tick: u64,
@@ -19,6 +20,19 @@ pub struct Telemetry {
     /// reads a clock so its output stays deterministic.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tick_time_us: Option<f32>,
+    /// Totals over every cloth, absent in a world without cloth.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloth: Option<ClothTelemetry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ClothTelemetry {
+    /// Force the pins exert on the cloth in the last substep, which equals
+    /// the weight of the free particles at rest.
+    pub pin_force: Vec3,
+    pub torn: u32,
+    /// Height of the lowest particle.
+    pub lowest: f32,
 }
 
 impl World {
@@ -38,6 +52,14 @@ impl World {
             linear_momentum += momentum;
             angular_momentum += body.position.cross(momentum) + body.spin_angular_momentum();
         }
+        for particle in self.particles.iter().filter(|p| p.inverse_mass > 0.0) {
+            let mass = 1.0 / particle.inverse_mass;
+            let momentum = mass * particle.velocity;
+            kinetic_energy += 0.5 * mass * particle.velocity.length_squared();
+            potential_energy -= mass * gravity.dot(particle.position);
+            linear_momentum += momentum;
+            angular_momentum += particle.position.cross(momentum);
+        }
         Telemetry {
             tick: self.tick,
             time: self.time(),
@@ -47,6 +69,19 @@ impl World {
             linear_momentum,
             angular_momentum,
             tick_time_us: None,
+            cloth: (!self.cloths.is_empty()).then(|| ClothTelemetry {
+                pin_force: self
+                    .cloths
+                    .iter()
+                    .map(|c| c.pin_force(&self.particles, self.substep()))
+                    .sum(),
+                torn: self.cloths.iter().map(|c| c.torn).sum(),
+                lowest: self
+                    .particles
+                    .iter()
+                    .map(|p| p.position.y)
+                    .fold(f32::INFINITY, f32::min),
+            }),
         }
     }
 }

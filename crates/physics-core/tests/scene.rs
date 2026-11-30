@@ -1,6 +1,6 @@
 use physics_core::{
-    BodyId, BodyRef, BodyType, Constraint, Integrator, Quat, RigidBodyBuilder, Scene, Vec3, World,
-    WorldConfig,
+    BodyId, BodyRef, BodyType, ClothBuilder, Constraint, Integrator, Quat, RigidBodyBuilder, Scene,
+    Vec3, World, WorldConfig,
 };
 use serde_json::{Value, json};
 
@@ -173,6 +173,53 @@ fn bad_scene_names_field() {
     ];
     for (name, break_it, field) in cases {
         let mut scene = varied_json();
+        break_it(&mut scene);
+        let error = error_of(&scene);
+        eprintln!("{name}: {error}");
+        assert_eq!(error.field, field, "{name}");
+    }
+}
+
+fn cloth_json() -> Value {
+    let mut world = World::new(WorldConfig::default());
+    world.spawn_cloth(ClothBuilder::grid(4, 3).size(2.0, 1.0).pin(0, 0).pin(3, 0));
+    serde_json::from_str(&Scene::from_world("cloth", &world).to_json()).unwrap()
+}
+
+#[test]
+fn bad_cloth_names_field() {
+    let built = Scene::from_json(&cloth_json().to_string())
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(built.particles.len(), 12);
+
+    let cases: [(&str, Breakage, &str); 4] = [
+        (
+            "one row",
+            |s| s["entities"][0]["resolution"] = json!([4, 1]),
+            "entities[0].resolution",
+        ),
+        (
+            "pin off the grid",
+            |s| s["entities"][0]["pins"] = json!({"grid": [[0, 0], [4, 0]]}),
+            "entities[0].pins[1]",
+        ),
+        (
+            "zero tear threshold",
+            |s| s["entities"][0]["material"]["tearThreshold"] = json!(0.0),
+            "entities[0].material.tearThreshold",
+        ),
+        (
+            "missing size",
+            |s| {
+                s["entities"][0].as_object_mut().unwrap().remove("size");
+            },
+            "entities[0]",
+        ),
+    ];
+    for (name, break_it, field) in cases {
+        let mut scene = cloth_json();
         break_it(&mut scene);
         let error = error_of(&scene);
         eprintln!("{name}: {error}");

@@ -4,6 +4,7 @@ use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::body::{BodyType, Collider, PhysicsMaterial, RigidBodyBuilder};
+use crate::cloth::{ClothBuilder, Pins};
 use crate::integrator::Integrator;
 use crate::solver::{BodyRef, Constraint};
 use crate::world::{World, WorldConfig};
@@ -40,7 +41,8 @@ pub struct SceneWorld {
 }
 
 /// Joint ends name a rigid body by its index in `entities`, or the static
-/// world frame by null, where the anchor is a world point.
+/// world frame by null, where the anchor is a world point. A cloth is its
+/// flat starting grid.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -50,6 +52,7 @@ pub struct SceneWorld {
 )]
 pub enum Entity {
     RigidBody(Body),
+    Cloth(ClothBuilder),
     Distance {
         a: Option<u32>,
         b: Option<u32>,
@@ -158,8 +161,13 @@ impl Scene {
         out
     }
 
-    /// The bodies and joints of `world` at its current state. The grab, the
-    /// tick count, and the contacts of the last substep are left out.
+    /// The bodies, cloths, and joints of `world`. Bodies and joints are
+    /// saved at their current state and cloths as built, with their current
+    /// material. The grab, the tick count, the contacts of the last substep,
+    /// and joints that hold a particle are left out.
+    ///
+    /// ponytail: a saved cloth restarts flat and whole. Store particle
+    /// states and torn links if a save must resume a deformed cloth.
     pub fn from_world(name: &str, world: &World) -> Self {
         let config = world.config;
         let bodies = world.bodies.iter().map(|b| {
@@ -191,9 +199,14 @@ impl Scene {
             }
             Entity::RigidBody(body)
         });
+        let cloths = world
+            .cloths
+            .iter()
+            .map(|cloth| Entity::Cloth(cloth.builder.clone()));
         let index = |body: BodyRef| match body {
-            BodyRef::Rigid(id) => Some(id.0),
-            BodyRef::Static => None,
+            BodyRef::Rigid(id) => Some(Some(id.0)),
+            BodyRef::Static => Some(None),
+            BodyRef::Particle(_) => None,
         };
         let joints = world.constraints.iter().filter_map(|c| match *c {
             Constraint::Distance {
@@ -205,8 +218,8 @@ impl Scene {
                 compliance,
                 ..
             } => Some(Entity::Distance {
-                a: index(a),
-                b: index(b),
+                a: index(a)?,
+                b: index(b)?,
                 anchor_a: local_a,
                 anchor_b: local_b,
                 rest_length,
@@ -220,8 +233,8 @@ impl Scene {
                 compliance,
                 ..
             } => Some(Entity::Attachment {
-                a: index(a),
-                b: index(b),
+                a: index(a)?,
+                b: index(b)?,
                 anchor_a: local_a,
                 anchor_b: local_b,
                 compliance,
@@ -238,12 +251,12 @@ impl Scene {
                 solver_iterations: config.solver_iterations,
                 integrator: config.integrator,
             },
-            entities: bodies.chain(joints).collect(),
+            entities: bodies.chain(cloths).chain(joints).collect(),
         }
     }
 
     /// Validates every field and builds the world. Bodies spawn in entity
-    /// order, then joints are added in entity order.
+    /// order, then cloths, then joints are added in entity order.
     pub fn build(&self) -> Result<World, SceneError> {
         if self.version != SCENE_VERSION {
             return Err(SceneError::new(
@@ -256,6 +269,12 @@ impl Scene {
         for (i, entity) in self.entities.iter().enumerate() {
             if let Entity::RigidBody(body) = entity {
                 ids[i] = Some(world.spawn(body.build(&format!("entities[{i}]"))?));
+            }
+        }
+        for (i, entity) in self.entities.iter().enumerate() {
+            if let Entity::Cloth(cloth) = entity {
+                validate_cloth(&format!("entities[{i}]"), cloth)?;
+                world.spawn_cloth(cloth.clone());
             }
         }
         for (i, entity) in self.entities.iter().enumerate() {
@@ -275,7 +294,7 @@ impl Scene {
                     }),
             };
             let joint = match *entity {
-                Entity::RigidBody(_) => continue,
+                Entity::RigidBody(_) | Entity::Cloth(_) => continue,
                 Entity::Distance {
                     a,
                     b,
@@ -320,6 +339,42 @@ impl Scene {
         }
         Ok(world)
     }
+}
+
+fn validate_cloth(at: &str, cloth: &ClothBuilder) -> Result<(), SceneError> {
+    let [nx, nz] = cloth.resolution;
+    if nx < 2 || nz < 2 {
+        return Err(SceneError::new(
+            format!("{at}.resolution"),
+            "needs at least 2 particles each way",
+        ));
+    }
+    positive(at, "size", &cloth.size)?;
+    finite(at, "position", cloth.position.to_array())?;
+    positive(at, "mass", &[cloth.mass])?;
+    if let Pins::Grid(pins) = &cloth.pins
+        && let Some(k) = pins.iter().position(|&[x, z]| x >= nx || z >= nz)
+    {
+        return Err(SceneError::new(
+            format!("{at}.pins[{k}]"),
+            format!("outside the {nx} by {nz} grid"),
+        ));
+    }
+    let m = &cloth.material;
+    for (name, value) in [
+        ("stretchCompliance", m.stretch_compliance),
+        ("shearCompliance", m.shear_compliance),
+        ("bendingCompliance", m.bending_compliance),
+        ("damping", m.damping),
+        ("friction", m.friction),
+    ] {
+        at_least_zero(at, &format!("material.{name}"), value)?;
+    }
+    positive(at, "material.thickness", &[m.thickness])?;
+    if let Some(threshold) = m.tear_threshold {
+        positive(at, "material.tearThreshold", &[threshold])?;
+    }
+    Ok(())
 }
 
 impl SceneWorld {
