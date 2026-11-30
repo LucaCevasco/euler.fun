@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use glam::Vec2;
 use physics_core::{
-    BodyId, BodyRef, BodyState, BodyType, Collider, Constraint, FixedStepper, Integrator, Quat,
-    RigidBody, Scene, Snapshot, Telemetry, Vec3, World,
+    BodyId, BodyRef, BodyState, BodyType, Collider, Constraint, Coupling, FixedStepper, Integrator,
+    Link, ParticleId, Quat, RigidBody, Scene, Snapshot, Telemetry, Vec3, World,
 };
 use renderer::{DebugFlags, OrbitCamera};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 const GRAB_STIFFNESS_PER_KG: f32 = 1e4;
 /// Two seconds of positions at 120 Hz.
 const TRAIL_TICKS: usize = 240;
+/// A ray this close to a cloth particle grabs it, about half the spacing of
+/// Gravity Net's particles.
+const PARTICLE_PICK_RADIUS: f32 = 0.08;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum DebugView {
@@ -53,7 +56,14 @@ pub enum UiCommand {
     SetFriction(u32, f32, f32),
     /// Sets the compliance of joint `index` in m/N, the inverse stiffness.
     SetCompliance(u32, f32),
-    /// Grabs the dynamic body under the pointer, if any, and selects it.
+    /// Sets the compliance of every link of one kind in cloth `index`, in
+    /// m/N.
+    SetClothCompliance(u32, Link, f32),
+    /// Sets the tension in N that tears cloth `index`, or turns tearing off.
+    SetTearThreshold(u32, Option<f32>),
+    SetCoupling(u32, Coupling),
+    /// Grabs the dynamic body or cloth particle under the pointer, if any,
+    /// and selects a grabbed body.
     Grab {
         x: f32,
         y: f32,
@@ -98,10 +108,22 @@ pub struct LoadRecord {
 
 #[derive(Debug, Clone, Copy)]
 struct Hold {
-    body: u32,
+    target: BodyRef,
     local: Vec3,
     depth: f32,
     compliance: f32,
+}
+
+impl Hold {
+    fn joint(&self, point: Vec3) -> Constraint {
+        Constraint::attachment(
+            self.target,
+            self.local,
+            BodyRef::Static,
+            point,
+            self.compliance,
+        )
+    }
 }
 
 /// The sandbox without a window: the world, the clock, and the view settings
@@ -290,16 +312,26 @@ impl App {
                     *compliance = value.max(0.0);
                 }
             }
+            UiCommand::SetClothCompliance(cloth, kind, value) => {
+                if let Some(cloth) = self.world.cloths.get_mut(cloth as usize) {
+                    cloth.set_compliance(kind, value.max(0.0));
+                }
+            }
+            UiCommand::SetTearThreshold(cloth, threshold) => {
+                if let Some(cloth) = self.world.cloths.get_mut(cloth as usize) {
+                    cloth.set_tear_threshold(threshold.filter(|&t| t > 0.0));
+                }
+            }
+            UiCommand::SetCoupling(cloth, coupling) => {
+                if let Some(cloth) = self.world.cloths.get_mut(cloth as usize) {
+                    cloth.set_coupling(coupling);
+                }
+            }
             UiCommand::Grab { x, y } => self.grab(x, y),
             UiCommand::MoveGrab { x, y } => {
                 if let Some(hold) = self.hold {
                     let (origin, direction) = self.camera.ray(Vec2::new(x, y), self.aspect);
-                    self.world.grab = Some(Constraint::grab(
-                        BodyId(hold.body),
-                        hold.local,
-                        origin + hold.depth * direction,
-                        hold.compliance,
-                    ));
+                    self.world.grab = Some(hold.joint(origin + hold.depth * direction));
                 }
             }
             UiCommand::Release => {
@@ -323,30 +355,55 @@ impl App {
         }
     }
 
+    /// Holds the nearest dynamic body or free particle under the pointer. A
+    /// particle is pulled with the stiffness its whole cloth would get, so
+    /// dragging one drags the cloth rather than stretching a single link.
     fn grab(&mut self, x: f32, y: f32) {
         let (origin, direction) = self.camera.ray(Vec2::new(x, y), self.aspect);
-        let Some((i, depth)) = pick(&self.world.bodies, origin, direction) else {
+        let body = pick(&self.world.bodies, origin, direction)
+            .filter(|&(i, _)| self.world.bodies[i as usize].body_type == BodyType::Dynamic)
+            .map(|(i, t)| (BodyRef::Rigid(BodyId(i)), t));
+        let particle = pick_particle(&self.world, origin, direction)
+            .map(|(i, t)| (BodyRef::Particle(ParticleId(i)), t));
+        let Some((target, depth)) = body
+            .into_iter()
+            .chain(particle)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+        else {
             return;
         };
-        let body = &self.world.bodies[i as usize];
-        if body.body_type != BodyType::Dynamic {
-            return;
-        }
-        let point = origin + depth * direction;
-        let hold = Hold {
-            body: i,
-            local: body.orientation.inverse() * (point - body.position),
-            depth,
-            compliance: 1.0 / (GRAB_STIFFNESS_PER_KG * body.mass()),
+        let (hold, point) = match target {
+            BodyRef::Rigid(BodyId(i)) => {
+                let body = &self.world.bodies[i as usize];
+                let point = origin + depth * direction;
+                self.selected = Some(i);
+                let hold = Hold {
+                    target,
+                    local: body.orientation.inverse() * (point - body.position),
+                    depth,
+                    compliance: 1.0 / (GRAB_STIFFNESS_PER_KG * body.mass()),
+                };
+                (hold, point)
+            }
+            BodyRef::Particle(ParticleId(i)) => {
+                let mass = self
+                    .world
+                    .cloths
+                    .iter()
+                    .find(|cloth| cloth.particles.contains(&i))
+                    .map_or(1.0, |cloth| cloth.builder.mass);
+                let hold = Hold {
+                    target,
+                    local: Vec3::ZERO,
+                    depth,
+                    compliance: 1.0 / (GRAB_STIFFNESS_PER_KG * mass),
+                };
+                (hold, self.world.particles[i as usize].position)
+            }
+            BodyRef::Static => unreachable!("picks name bodies and particles"),
         };
-        self.world.grab = Some(Constraint::grab(
-            BodyId(i),
-            hold.local,
-            point,
-            hold.compliance,
-        ));
+        self.world.grab = Some(hold.joint(point));
         self.hold = Some(hold);
-        self.selected = Some(i);
     }
 
     fn load(&mut self, source: String, scene: Result<Scene, String>) {
@@ -442,6 +499,24 @@ fn pick(bodies: &[RigidBody], origin: Vec3, direction: Vec3) -> Option<(u32, f32
             Collider::Plane { .. } => None,
         };
         if let Some(t) = hit
+            && nearest.is_none_or(|(_, best)| t < best)
+        {
+            nearest = Some((i as u32, t));
+        }
+    }
+    nearest
+}
+
+/// The free particle nearest the camera within `PARTICLE_PICK_RADIUS` of
+/// the ray, with its distance along the ray.
+fn pick_particle(world: &World, origin: Vec3, direction: Vec3) -> Option<(u32, f32)> {
+    let mut nearest: Option<(u32, f32)> = None;
+    for (i, particle) in world.particles.iter().enumerate() {
+        let offset = particle.position - origin;
+        let t = offset.dot(direction);
+        if particle.inverse_mass > 0.0
+            && t >= 0.0
+            && (offset - t * direction).length() <= PARTICLE_PICK_RADIUS
             && nearest.is_none_or(|(_, best)| t < best)
         {
             nearest = Some((i as u32, t));

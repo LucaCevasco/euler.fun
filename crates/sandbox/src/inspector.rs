@@ -1,6 +1,6 @@
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Ui};
 use glam::Vec3;
-use physics_core::{Collider, Constraint, Integrator, Telemetry};
+use physics_core::{Collider, Constraint, Coupling, Integrator, Link, Telemetry};
 use sandbox::app::{App, DebugView, TickRecord, UiCommand};
 
 const ACCENT: Color32 = Color32::from_rgb(90, 200, 240);
@@ -8,6 +8,10 @@ const DIM: Color32 = Color32::from_rgb(130, 136, 146);
 const ERROR: Color32 = Color32::from_rgb(255, 110, 110);
 /// More rows would push the telemetry out of reach in a large scene.
 const JOINT_ROWS: usize = 16;
+/// The threshold the Tearing box turns on, the one at which Gravity Net's
+/// 200 kg sphere tears the cloth while a 4 kg one, peaking at 161 N, does
+/// not.
+const TEAR_THRESHOLD: f32 = 300.0;
 
 /// The inspector's own state, outside the `App`.
 pub struct Inspector {
@@ -91,6 +95,7 @@ pub fn show(
                 debug(ui, app, commands);
                 body(ui, app, commands);
                 joints(ui, app, commands);
+                cloths(ui, app, commands);
                 telemetry(ui, app, inspector);
             });
         });
@@ -331,6 +336,20 @@ fn body(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
     }
 }
 
+/// A logarithmic compliance slider that reads as stiffness, rigid at zero.
+fn compliance_slider(compliance: &mut f32) -> egui::Slider<'_> {
+    egui::Slider::new(compliance, 0.0..=1.0)
+        .logarithmic(true)
+        .smallest_positive(1e-6)
+        .custom_formatter(|c, _| {
+            if c == 0.0 {
+                "rigid".to_owned()
+            } else {
+                format!("{:.0} N/m", 1.0 / c)
+            }
+        })
+}
+
 fn joints(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
     if app.world.constraints.is_empty() {
         return;
@@ -344,22 +363,77 @@ fn joints(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
                 Constraint::Contact(_) => continue,
             };
             ui.label(format!("#{i} {kind}"));
-            let slider = egui::Slider::new(&mut compliance, 0.0..=1.0)
-                .logarithmic(true)
-                .smallest_positive(1e-6)
-                .custom_formatter(|c, _| {
-                    if c == 0.0 {
-                        "rigid".to_owned()
-                    } else {
-                        format!("{:.0} N/m", 1.0 / c)
-                    }
-                });
-            if ui.add(slider).changed() {
+            if ui.add(compliance_slider(&mut compliance)).changed() {
                 commands.push(UiCommand::SetCompliance(i as u32, compliance));
             }
             ui.end_row();
         }
     });
+}
+
+fn cloths(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
+    for (i, cloth) in app.world.cloths.iter().enumerate() {
+        let id = i as u32;
+        let material = cloth.material();
+        heading(ui, &format!("CLOTH #{i}"));
+        egui::Grid::new(("cloth", i)).num_columns(2).show(ui, |ui| {
+            ui.label("Particles");
+            ui.monospace(cloth.particles.len().to_string());
+            ui.end_row();
+            ui.label("Links torn");
+            ui.monospace(cloth.torn.to_string());
+            ui.end_row();
+            for (kind, label) in [
+                (Link::Stretch, "Stretch"),
+                (Link::Shear, "Shear"),
+                (Link::Bending, "Bending"),
+            ] {
+                ui.label(label);
+                let mut compliance = material.compliance(kind);
+                if ui.add(compliance_slider(&mut compliance)).changed() {
+                    commands.push(UiCommand::SetClothCompliance(id, kind, compliance));
+                }
+                ui.end_row();
+            }
+            let mut tearing = material.tear_threshold.is_some();
+            if ui.checkbox(&mut tearing, "Tearing").changed() {
+                commands.push(UiCommand::SetTearThreshold(
+                    id,
+                    tearing.then_some(TEAR_THRESHOLD),
+                ));
+            }
+            if let Some(mut threshold) = material.tear_threshold {
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut threshold)
+                            .speed(5.0)
+                            .range(1.0..=10_000.0)
+                            .suffix(" N"),
+                    )
+                    .changed()
+                {
+                    commands.push(UiCommand::SetTearThreshold(id, Some(threshold)));
+                }
+            } else {
+                ui.label(RichText::new("off").color(DIM));
+            }
+            ui.end_row();
+            ui.label("Coupling");
+            ui.horizontal(|ui| {
+                for (coupling, label) in
+                    [(Coupling::TwoWay, "Two-way"), (Coupling::OneWay, "One-way")]
+                {
+                    if ui
+                        .selectable_label(material.coupling == coupling, label)
+                        .clicked()
+                    {
+                        commands.push(UiCommand::SetCoupling(id, coupling));
+                    }
+                }
+            });
+            ui.end_row();
+        });
+    }
 }
 
 fn telemetry(ui: &mut Ui, app: &App, inspector: &Inspector) {
@@ -386,6 +460,10 @@ fn telemetry(ui: &mut Ui, app: &App, inspector: &Inspector) {
         }
         row("Momentum", vector(t.linear_momentum));
         row("Ang. mom.", vector(t.angular_momentum));
+        if let Some(cloth) = t.cloth {
+            row("Pin force", vector(cloth.pin_force));
+            row("Lowest", format!("{:.3} m", cloth.lowest));
+        }
         row("Bodies", app.world.bodies.len().to_string());
         row("Contacts", contacts.to_string());
         row(
