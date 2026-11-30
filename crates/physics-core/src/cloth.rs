@@ -77,9 +77,9 @@ pub struct ClothMaterial {
 }
 
 /// Measured on Gravity Net's 10 kg, 40 by 40 cloth. At this damping the
-/// vertical bounce of a 1 or 4 kg sphere dropped from 3 m above it dies out
-/// within 8 s, and of a 16 kg one within 12 s. A sphere may keep rolling
-/// in the bowl, since nothing resists rolling.
+/// vertical speed of a 1, 4, or 16 kg sphere dropped from 3 m above it
+/// stays under 0.05 m/s from 2.6, 6.2, and 18 s on. A sphere may keep
+/// rolling in the bowl, since nothing resists rolling.
 impl Default for ClothMaterial {
     fn default() -> Self {
         Self {
@@ -128,6 +128,11 @@ impl ClothMaterial {
 #[serde(rename_all = "camelCase")]
 pub enum Pins {
     Corners,
+    /// Every `every`-th particle along each edge, counted from the first
+    /// corner, and the last one, like the springs round a trampoline.
+    Edges {
+        every: u32,
+    },
     Grid(Vec<[u32; 2]>),
 }
 
@@ -191,24 +196,30 @@ impl ClothBuilder {
         self
     }
 
+    pub fn pin_edges(mut self, every: u32) -> Self {
+        self.pins = Pins::Edges { every };
+        self
+    }
+
     pub fn pin(mut self, column: u32, row: u32) -> Self {
-        let mut pins = match self.pins {
-            Pins::Corners => self.corners().to_vec(),
-            Pins::Grid(pins) => pins,
-        };
+        let mut pins = self.pinned();
         pins.push([column, row]);
         self.pins = Pins::Grid(pins);
         self
     }
 
-    fn corners(&self) -> [[u32; 2]; 4] {
-        let [x, z] = self.resolution.map(|n| n - 1);
-        [[0, 0], [x, 0], [0, z], [x, z]]
-    }
-
     fn pinned(&self) -> Vec<[u32; 2]> {
+        let [nx, nz] = self.resolution;
+        let [x, z] = [nx - 1, nz - 1];
         match &self.pins {
-            Pins::Corners => self.corners().to_vec(),
+            Pins::Corners => vec![[0, 0], [x, 0], [0, z], [x, z]],
+            &Pins::Edges { every } => {
+                let along = |n: u32| (0..n).filter(move |&i| i % every == 0 || i == n - 1);
+                along(nx)
+                    .flat_map(|i| [[i, 0], [i, z]])
+                    .chain(along(nz).flat_map(|i| [[0, i], [x, i]]))
+                    .collect()
+            }
             Pins::Grid(pins) => pins.clone(),
         }
     }

@@ -9,10 +9,12 @@ use physics_core::{
 const G: f32 = 9.81;
 const CLOTH_HEIGHT: f32 = 2.0;
 
-/// Gravity Net shrunk to keep debug tests fast: a 20 by 20 cloth, 3 m on a
+/// A smaller net that keeps debug tests fast: a 20 by 20 cloth, 3 m on a
 /// side and pinned at the corners, with a 0.3 m sphere 1 m above it. The
-/// cloth keeps the preset's 10 kg and particle spacing, so the sphere and
-/// cloth masses compare as in the preset.
+/// cloth keeps Gravity Net's 10 kg and particle spacing, so the sphere and
+/// cloth masses compare as in the preset. Hung by its corners, the net
+/// settles a 16 kg sphere within 8 s, which the edge-pinned preset takes
+/// 18 s to do.
 fn net(sphere_mass: f32, material: ClothMaterial) -> (World, BodyId) {
     let mut world = World::new(WorldConfig::default());
     world.spawn_cloth(
@@ -34,8 +36,8 @@ fn net(sphere_mass: f32, material: ClothMaterial) -> (World, BodyId) {
 }
 
 /// Gravity Net as the preset builds it: a 10 kg, 40 by 40 cloth, 6 m on a
-/// side and pinned at the corners 2 m up, with a 0.5 m sphere dropped from
-/// 5 m onto it, over a floor.
+/// side and pinned at every third edge particle 2 m up, with a 0.5 m sphere
+/// dropped from 5 m onto it, over a floor.
 fn gravity_net(sphere_mass: f32) -> (World, BodyId) {
     let mut world = World::new(WorldConfig::default());
     world.spawn(RigidBodyBuilder::plane(Vec3::Y, 0.0).build());
@@ -44,7 +46,7 @@ fn gravity_net(sphere_mass: f32) -> (World, BodyId) {
             .size(6.0, 6.0)
             .position(Vec3::new(0.0, CLOTH_HEIGHT, 0.0))
             .mass(10.0)
-            .pin_corners(),
+            .pin_edges(3),
     );
     let sphere = world.spawn(
         RigidBodyBuilder::sphere(0.5)

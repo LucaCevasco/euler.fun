@@ -360,6 +360,12 @@ fn validate_cloth(at: &str, cloth: &ClothBuilder) -> Result<(), SceneError> {
             format!("outside the {nx} by {nz} grid"),
         ));
     }
+    if cloth.pins == (Pins::Edges { every: 0 }) {
+        return Err(SceneError::new(
+            format!("{at}.pins.every"),
+            "must be at least 1",
+        ));
+    }
     let m = &cloth.material;
     for (name, value) in [
         ("stretchCompliance", m.stretch_compliance),

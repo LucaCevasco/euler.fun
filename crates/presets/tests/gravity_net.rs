@@ -39,8 +39,8 @@ fn horizontal(a: Vec3, b: Vec3) -> f32 {
 
 /// A 200 kg sphere tears only links within a metre of where it lands and
 /// falls through the hole to the floor, while the rest of the net hangs on
-/// from every pin. Measured: the farthest torn link sits 0.5 m out and the
-/// weakest pin holds 0.12 N, so the 0.01 N floor only rules out a pin
+/// from every pin. Measured: the farthest torn link sits 0.39 m out and
+/// the weakest pin holds 0.11 N, so the 0.01 N floor only rules out a pin
 /// that holds nothing.
 #[test]
 fn heavy_sphere_tears_through_the_middle() {
@@ -87,7 +87,7 @@ fn heavy_sphere_tears_through_the_middle() {
 }
 
 /// At the same threshold the 4 and 16 kg spheres bounce without tearing
-/// anything.
+/// anything. Their links peak at 76 and 181 N.
 #[test]
 fn light_spheres_do_not_tear() {
     for mass in [4.0, 16.0] {
