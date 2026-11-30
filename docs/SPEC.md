@@ -1,56 +1,58 @@
-# Project Euler — Interactive Physics Engine
+# Project Euler · Interactive Physics Engine
 
-*Technical specification · v0.1 · Nombre provisional*
+*Technical specification · v0.1 · Working name*
 
-La idea sería construir un **motor de simulación física generalista, desarrollado desde cero**, acompañado de un entorno visual interactivo donde experimentar con distintos fenómenos físicos, modificar sus parámetros en tiempo real y observar cómo evolucionan los sistemas.
+> This is the original specification, written before any code. Where [PLAN.md](PLAN.md) differs, the plan wins, and [ENGINE.md](ENGINE.md) describes what is actually built.
 
-Lo imagino como una combinación entre un physics engine, un laboratorio experimental y un sandbox creativo. No necesariamente orientado a videojuegos, sino a explorar la física computacional como un fin en sí mismo.
+The idea is to build a **general-purpose physics simulation engine, developed from scratch**, together with an interactive visual environment where you can experiment with different physical phenomena, change their parameters in real time, and watch how the systems evolve.
+
+I picture it as a mix of a physics engine, an experimental lab, and a creative sandbox. Not necessarily aimed at games, but at exploring computational physics as an end in itself.
 **Cloth simulation**
-*Telas, deformaciones y colisiones.*
+*Cloth, deformation, and collisions.*
 **Rigid bodies**
-*Colisiones, gravedad y estructuras.*
+*Collisions, gravity, and structures.*
 **Chaotic systems**
-*Péndulos y sistemas dinámicos.*
+*Pendulums and dynamical systems.*
 **Fluid dynamics**
-*Fluidos, vórtices y campos vectoriales.*
+*Fluids, vortices, and vector fields.*
 
-## 1. Fundamentos del motor
+## 1. Engine fundamentals
 
-Hay una distinción matemática importante para definir la arquitectura:
+There is an important mathematical distinction for defining the architecture.
 
-- **Método de Euler:** algoritmo de integración numérica para evolucionar un sistema físico en el tiempo.
-- **Descripción euleriana:** estudia magnitudes físicas en puntos fijos del espacio, utilizada especialmente en dinámica de fluidos.
-- **Descripción lagrangiana:** sigue individualmente los cuerpos o partículas a medida que se desplazan por el espacio.
+- **Euler's method.** A numerical integration algorithm for advancing a physical system in time.
+- **Eulerian description.** Studies physical quantities at fixed points in space. It is used mainly in fluid dynamics.
+- **Lagrangian description.** Follows each body or particle individually as it moves through space.
 
-Para lo que proponés, desarrollaría un **motor híbrido**, inicialmente lagrangiano, con integración semiimplícita de Euler y una arquitectura que permita incorporar posteriormente simulaciones eulerianas sobre grillas.
+For what you propose, I would build a **hybrid engine**, Lagrangian at first, with semi-implicit Euler integration and an architecture that allows adding Eulerian grid simulations later.
 
-Esto permite soportar cuerpos rígidos, telas, resortes, partículas y, eventualmente, fluidos dentro del mismo entorno de simulación, sin forzar a todos los fenómenos a utilizar el mismo algoritmo.
+This supports rigid bodies, cloth, springs, particles, and eventually fluids in the same simulation environment, without forcing every phenomenon to use the same algorithm.
 
-## 2. Stack tecnológico
+## 2. Technology stack
 
-Elegiría **Rust** como lenguaje principal. Es un proyecto ideal para trabajar con matemática aplicada, optimización de memoria, concurrencia, programación de bajo nivel y GPU.
+I would choose **Rust** as the main language. It is an ideal project for working with applied math, memory optimization, concurrency, low-level programming, and the GPU.
 
-| Componente | Tecnología |
+| Component | Technology |
 |---|---|
 | Physics engine | Rust |
-| Renderizado 3D | wgpu |
+| 3D rendering | wgpu |
 | Shaders | WGSL |
-| Álgebra lineal | glam |
-| Interfaz gráfica | egui |
-| Ventana y eventos | winit |
-| Serialización de escenas | Serde + JSON |
-| Paralelización futura | Rayon |
+| Linear algebra | glam |
+| User interface | egui |
+| Window and events | winit |
+| Scene serialization | Serde + JSON |
+| Future parallelism | Rayon |
 | Benchmarks | Criterion |
-| Plataforma inicial | Desktop nativo |
-| Plataforma futura | WebAssembly + WebGPU |
+| Initial platform | Native desktop |
+| Future platform | WebAssembly + WebGPU |
 
-No utilizaría Unity, Unreal, Rapier ni otros motores físicos para resolver la simulación principal. La parte interesante del proyecto es precisamente implementar los algoritmos.
+I would not use Unity, Unreal, Rapier, or other physics engines to solve the core simulation. The interesting part of the project is precisely implementing the algorithms.
 
-Sí utilizaría librerías auxiliares para renderizado, operaciones vectoriales y UI: no tiene sentido reinventar toda la infraestructura gráfica para construir un motor de física.
+I would use helper libraries for rendering, vector math, and UI. There is no point in reinventing the whole graphics stack to build a physics engine.
 
-## 3. Arquitectura del sistema
+## 3. System architecture
 
-El motor debe funcionar independientemente de la aplicación gráfica. Esto permitirá ejecutar simulaciones headless, escribir tests físicos, generar benchmarks o eventualmente utilizarlo como librería en otros proyectos.
+The engine must work independently of the graphical application. That makes it possible to run headless simulations, write physics tests, run benchmarks, or eventually use it as a library in other projects.
 
 ```mermaid
 flowchart TD
@@ -69,7 +71,7 @@ flowchart TD
     I --> K[Telemetry & Debugger]
 ```
 
-### Estructura del repositorio
+### Repository layout
 
 ```text
 project-euler/
@@ -99,13 +101,13 @@ project-euler/
     └── PHYSICS.md
 ```
 
-Las dependencias deben ser unidireccionales: el renderer y el sandbox dependen del motor, pero el motor nunca debe depender de ellos.
+Dependencies must point one way. The renderer and the sandbox depend on the engine, but the engine must never depend on them.
 
 ## 4. Physics Core
 
 ### 4.1. Rigid bodies
 
-Cada cuerpo rígido posee un estado translacional y rotacional, además de propiedades físicas y una geometría de colisión.
+Each rigid body has a translational and a rotational state, plus physical properties and a collision shape.
 
 ```rust
 pub struct RigidBody {
@@ -139,26 +141,26 @@ pub enum Collider {
 }
 ```
 
-El sistema debe contemplar:
+The system must cover these:
 
-- Gravedad y fuerzas externas.
-- Rotación y torque.
-- Conservación del momento lineal y angular cuando corresponda.
-- Fricción estática y dinámica.
-- Restitución y transferencia de energía.
-- Cuerpos estáticos, dinámicos y cinemáticos.
+- Gravity and external forces.
+- Rotation and torque.
+- Conservation of linear and angular momentum where it applies.
+- Static and dynamic friction.
+- Restitution and energy transfer.
+- Static, dynamic, and kinematic bodies.
 
-### 4.2. Integración numérica
+### 4.2. Numerical integration
 
-El motor implementará inicialmente **Semi-Implicit Euler** como integrador por defecto.
+The engine will start with **Semi-Implicit Euler** as the default integrator.
 
-La aceleración se obtiene mediante la segunda ley de Newton:
+Acceleration comes from Newton's second law:
 
 $$
 \mathbf{a}=\frac{\mathbf{F}}{m}
 $$
 
-A continuación, se actualiza primero la velocidad y después la posición:
+Then velocity is updated first and position second:
 
 $$
 \mathbf{v}_{t+\Delta t}=\mathbf{v}_t+\mathbf{a}_t\Delta t
@@ -168,32 +170,32 @@ $$
 \mathbf{x}_{t+\Delta t}=\mathbf{x}_t+\mathbf{v}_{t+\Delta t}\Delta t
 $$
 
-Para la rotación se utilizarán cuaterniones, el tensor de inercia y las ecuaciones de Newton-Euler, contemplando el término giroscópico.
+Rotation will use quaternions, the inertia tensor, and the Newton-Euler equations, including the gyroscopic term.
 
-La integración semiimplícita sigue siendo sencilla de implementar, pero suele tener un mejor comportamiento energético que Euler explícito en sistemas oscilatorios.
+Semi-implicit integration is still simple to implement, but it usually behaves better than explicit Euler with respect to energy in oscillating systems.
 
-Un diferencial interesante del proyecto sería permitir cambiar de integrador en tiempo real y comparar sus resultados.
+An interesting differentiator for the project would be switching integrators in real time and comparing their results.
 
-**Laboratorio de integración numérica.** Sistema masa-resorte ideal sin amortiguación ($k = m = 1$, $x_0 = 1$, $v_0 = 0$), 20 s simulados. Con Euler explícito la energía relativa $E/E_0$ crece en cada paso (factor $1+\Delta t^2$), mientras que con Euler semiimplícito oscila acotada alrededor de 1. Con $\Delta t$ entre 0,02 s y 0,2 s, el sandbox muestra ambas curvas y la energía final de cada método.
+**Numerical integration lab.** An ideal undamped mass-spring system ($k = m = 1$, $x_0 = 1$, $v_0 = 0$), simulated for 20 s. With explicit Euler the relative energy $E/E_0$ grows on every step (by a factor of $1+\Delta t^2$), while with semi-implicit Euler it oscillates, bounded, around 1. With $\Delta t$ between 0.02 s and 0.2 s, the sandbox shows both curves and each method's final energy.
 
-Integradores adicionales previstos: Explicit Euler, Verlet y Runge-Kutta 4. Cada uno deberá tener documentadas sus limitaciones y compatibilidad con los solvers de restricciones.
+Additional planned integrators are Explicit Euler, Verlet, and Runge-Kutta 4. Each must document its limitations and its compatibility with the constraint solvers.
 
 ## 5. Simulation Pipeline
 
-La simulación debe correr con un timestep fijo, independientemente del framerate del renderizado.
+The simulation must run with a fixed timestep, independent of the rendering frame rate.
 
-Configuración inicial propuesta:
+Proposed initial configuration:
 
-| Parámetro | Valor |
+| Parameter | Value |
 |---|---:|
 | Render target | 60 FPS |
 | Physics tick | 120 Hz |
 | Fixed timestep | 1/120 s |
 | Solver substeps | 2 |
 | Solver iterations | 8 |
-| Gravedad terrestre | −9,81 m/s² |
-| Sistema de coordenadas | Y-up, right-handed |
-| Unidades | SI: metros, kg, segundos |
+| Earth gravity | -9.81 m/s² |
+| Coordinate system | Y-up, right-handed |
+| Units | SI, meters, kg, seconds |
 
 ```mermaid
 flowchart TD
@@ -210,58 +212,58 @@ flowchart TD
     K --> L[Publish Snapshot]
 ```
 
-Se utilizará un acumulador temporal para desacoplar ambos loops, con interpolación visual entre estados físicos y un límite de ticks por frame para evitar sobrecargas acumulativas.
+A time accumulator will decouple the two loops, with visual interpolation between physics states and a cap on ticks per frame to avoid runaway backlogs.
 
-La arquitectura permitirá ejecutar la física en otro thread más adelante, pero el MVP debe ser single-threaded para facilitar debugging y reproducibilidad.
+The architecture will allow running physics on another thread later, but the MVP must be single-threaded to make debugging and reproducibility easier.
 
 ## 6. Collision Detection
 
-El sistema de colisiones se dividirá en tres capas.
-- **Broad phase:** identificar pares potencialmente colisionantes mediante AABB y sweep and prune.
-- **Narrow phase:** calcular si realmente colisionan, la normal, la profundidad y los puntos de contacto.
-- **Contact solver:** resolver penetraciones, impulsos, restitución y fricción respetando las masas e inercias.
+The collision system will be split into three layers.
+- **Broad phase.** Find potentially colliding pairs with AABBs and sweep and prune.
+- **Narrow phase.** Compute whether they really collide, plus the normal, the depth, and the contact points.
+- **Contact solver.** Resolve penetration, impulses, restitution, and friction while respecting masses and inertias.
 
-Algoritmos previstos:
+Planned algorithms:
 
-| Algoritmo | Aplicación | Etapa |
+| Algorithm | Use | Stage |
 |---|---|---|
-| Sphere–Sphere | Esferas | MVP |
-| Sphere–Plane | Superficies | MVP |
-| Sphere–OBB | Esfera contra caja rotada | MVP |
-| OBB–Plane | Cajas contra suelo | MVP |
-| SAT | Caja contra caja | MVP |
-| GJK + EPA | Geometrías convexas generales | V2 |
-| BVH | Meshes y escenas complejas | V2 |
-| Continuous Collision Detection | Objetos de alta velocidad | V2 |
+| Sphere-sphere | Spheres | MVP |
+| Sphere-plane | Surfaces | MVP |
+| Sphere-OBB | Sphere against a rotated box | MVP |
+| OBB-plane | Boxes against the ground | MVP |
+| SAT | Box against box | MVP |
+| GJK + EPA | General convex shapes | V2 |
+| BVH | Meshes and complex scenes | V2 |
+| Continuous Collision Detection | Fast objects | V2 |
 
-La detección continua será importante para evitar el *tunneling*, cuando un objeto atraviesa una superficie entre dos pasos de simulación sin que se detecte la colisión.
+Continuous detection will matter to avoid *tunneling*, when an object passes through a surface between two simulation steps without the collision being detected.
 
 ## 7. Cloth Simulation
 
-Este sería uno de los módulos centrales del proyecto y probablemente uno de los más entretenidos visualmente.
+This would be one of the core modules of the project, and probably one of the most visually fun.
 
-Una tela se representa mediante una malla de partículas conectadas por restricciones físicas. Cada vértice posee masa, posición y velocidad.
+A cloth is represented as a mesh of particles connected by physical constraints. Each vertex has a mass, a position, and a velocity.
 
-Implementaría Extended Position-Based Dynamics (**XPBD**) para resolver las restricciones. A diferencia de un sistema tradicional de masa-resorte, permite trabajar con materiales rígidos y elásticos reduciendo la dependencia de su rigidez respecto al timestep y la cantidad de iteraciones.
+I would implement Extended Position-Based Dynamics (**XPBD**) to solve the constraints. Unlike a traditional mass-spring system, it handles both stiff and elastic materials while reducing how much their stiffness depends on the timestep and the iteration count.
 
-### Modelo matemático
+### Mathematical model
 
-Para dos partículas conectadas, la restricción de distancia se define como:
+For two connected particles, the distance constraint is defined as follows.
 
 $$
 C(\mathbf{x}_i,\mathbf{x}_j)=
 \|\mathbf{x}_i-\mathbf{x}_j\|-L_0
 $$
 
-Donde $L_0$ es la distancia original entre ambas partículas.
+Here $L_0$ is the original distance between the two particles.
 
-XPBD incorpora un parámetro de compliance, inversamente relacionado con la rigidez:
+XPBD adds a compliance parameter, inversely related to stiffness.
 
 $$
 \tilde{\alpha}=\frac{\alpha}{\Delta t^2}
 $$
 
-El solver calcula iterativamente las correcciones necesarias para satisfacer las restricciones.
+The solver iteratively computes the corrections needed to satisfy the constraints.
 
 ```rust
 pub struct Cloth {
@@ -288,25 +290,25 @@ pub struct ClothMaterial {
 }
 ```
 
-### Interacción entre telas y cuerpos rígidos
-*Interacción bidireccional: el cuerpo deforma la tela y la tela ejerce una fuerza de reacción sobre el cuerpo.*
+### Interaction between cloth and rigid bodies
+*Two-way interaction. The body deforms the cloth and the cloth pushes back on the body.*
 
-La interacción debe soportar dos modalidades:
+The interaction must support two modes.
 
-- **One-way coupling:** el objeto modifica la tela, pero la tela no afecta al objeto.
-- **Two-way coupling:** ambos intercambian fuerzas y momento. Una tela puede sostener, frenar o hacer rebotar un objeto.
+- **One-way coupling.** The object changes the cloth, but the cloth does not affect the object.
+- **Two-way coupling.** Both exchange forces and momentum. A cloth can hold, slow down, or bounce an object.
 
-Para la segunda modalidad, los contactos deben resolverse mediante restricciones compartidas entre las partículas de la tela y los grados de libertad del cuerpo rígido, incluyendo su inercia rotacional.
+For the second mode, contacts must be solved through constraints shared by the cloth particles and the rigid body's degrees of freedom, including its rotational inertia.
 
-Features adicionales: viento, self-collision, tearing, diferentes densidades, elasticidad configurable y puntos de anclaje dinámicos.
+Additional features are wind, self-collision, tearing, different densities, configurable elasticity, and dynamic anchor points.
 
 ## 8. Eulerian Fluid System
 
-Esta sería la extensión más ambiciosa desde el punto de vista matemático, y la que convertiría al proyecto en un motor verdaderamente híbrido euleriano-lagrangiano.
+This would be the most mathematically ambitious extension, and the one that would make the project a truly hybrid Eulerian-Lagrangian engine.
 
-El espacio se discretizará mediante una MAC Grid, almacenando presión en el centro de las celdas y componentes de velocidad en sus caras.
+Space will be discretized with a MAC grid, storing pressure at cell centers and velocity components on cell faces.
 
-El modelo físico estará basado en las ecuaciones de Navier-Stokes para fluidos incompresibles:
+The physical model will be based on the Navier-Stokes equations for incompressible fluids.
 
 $$
 \frac{\partial \mathbf{u}}{\partial t}
@@ -332,110 +334,115 @@ flowchart TD
     G --> I[Fluid Solid Coupling]
 ```
 
-Empezaría con un fluido 2D antes de extenderlo a tres dimensiones. La interacción con objetos sólidos comenzaría con obstáculos estáticos y posteriormente incorporaría objetos dinámicos afectados por la presión del fluido.
+I would start with a 2D fluid before extending it to three dimensions. Interaction with solids would start with static obstacles and later add dynamic objects pushed by the fluid's pressure.
 
 ## 9. Simulation Presets
 
-Cada preset debe ser una escena declarativa, construida utilizando las APIs públicas del motor. No debe implementar su propia física.
+Each preset must be a declarative scene, built through the engine's public APIs. It must not implement its own physics.
 
-**01 — Gravity Net**
+**01 · Gravity Net**
 
-Una tela suspendida sobre la que se arrojan objetos de diferentes masas, velocidades y geometrías. Puede actuar como red, trampolín o romperse por exceso de tensión.
+A hanging cloth onto which objects of different masses, speeds, and shapes are thrown. It can act as a net, a trampoline, or tear from too much tension.
 *Cloth · Rigid bodies · Coupling*
 
-**02 — The Wind Tunnel**
+**02 · The Wind Tunnel**
 
-Una tela suspendida expuesta a ráfagas de viento. El usuario modifica la dirección, intensidad y turbulencia. Inicialmente con fuerzas procedurales y posteriormente con un fluido simulado.
+A hanging cloth exposed to gusts of wind. The user changes direction, strength, and turbulence. First with procedural forces, later with a simulated fluid.
 *Cloth · Force fields*
 
-**03 — Chaos Theory**
+**03 · Chaos Theory**
 
-Varios péndulos dobles que comienzan con diferencias angulares minúsculas. Permite visualizar cómo divergen sus trayectorias con el tiempo.
+Several double pendulums that start with tiny angle differences. It shows how their trajectories diverge over time.
 *Constraints · Chaos · Trajectories*
 
-**04 — Structural Collapse**
+**04 · Structural Collapse**
 
-Torres de bloques que pueden ser derribadas mediante objetos o terremotos simulados. Sirve también para evaluar la estabilidad del contact solver.
+Block towers that can be knocked down by objects or simulated earthquakes. It also serves to evaluate the contact solver's stability.
 *Rigid bodies · Friction · Stacking*
 
-**05 — Jelly World**
+**05 · Jelly World**
 
-Objetos deformables que conservan aproximadamente su volumen, rebotan, se comprimen y recuperan su forma.
+Deformable objects that roughly keep their volume, bounce, compress, and recover their shape.
 *Soft bodies · Volume constraints*
 
-**06 — Vortex Laboratory**
+**06 · Vortex Laboratory**
 
-Un fluido que circula alrededor de obstáculos, permitiendo observar la formación de vórtices y modificar su viscosidad.
+A fluid flowing around obstacles, showing how vortices form and letting you change its viscosity.
 *Eulerian grid · Fluid dynamics*
 
-**07 — Orbital Mechanics**
+**07 · Orbital Mechanics**
 
-Un sistema de cuerpos celestes sometidos a atracción gravitatoria mutua. Permite alterar masas, velocidades y condiciones orbitales.
+A system of celestial bodies under mutual gravitational attraction. You can change masses, velocities, and orbital conditions.
 *N-body · Gravity · Energy conservation*
 
-**08 — Newton's Cradle**
+**08 · Newton's Cradle**
 
-Un péndulo de Newton configurable para estudiar conservación del momento y transferencia de energía.
+A configurable Newton's cradle for studying conservation of momentum and energy transfer.
 *Momentum · Restitution · Constraints*
 
-**09 — Probability Machine**
+**09 · Probability Machine**
 
-Una máquina de Galton donde cientos de esferas forman una distribución estadística emergente a partir de interacciones físicas individuales.
+A Galton board where hundreds of spheres form an emergent statistical distribution from individual physical interactions.
 *Collision · Emergent behavior · Statistics*
 
-**10 — Breaking Point**
+**10 · Breaking Point**
 
-Un puente suspendido al que se le agregan cargas hasta provocar la ruptura de sus componentes.
+A suspension bridge loaded until its parts break.
 *Stress · Constraints · Destruction*
 
 ## 10. User Interface
 
-Estéticamente iría por algo minimalista, oscuro y científico. Una mezcla entre Blender y un laboratorio de simulación, sin texturas innecesariamente complejas.
+Aesthetically I would go for something minimal, dark, and scientific. A mix of Blender and a simulation lab, without needlessly complex textures.
 
-El objetivo es que la física sea la protagonista.
+The goal is for the physics to be the star.
 
-Mockup conceptual de la interfaz desktop. Barra superior con el nombre EULER · SIMULATION LAB. A la izquierda, la lista de presets. En el centro, el viewport 3D con un overlay de estado (60 FPS · 120 Hz · SIMULATING). A la derecha, el inspector con sliders (gravedad, time scale, iteraciones, substeps, rigidez, fricción, masa) y un toggle de wireframe. Abajo, controles de reproducción (step back, pause, step forward, reset) y una línea de tiempo.
+Conceptual mockup of the desktop interface:
+- **Top bar.** The name EULER · SIMULATION LAB.
+- **Left.** The list of presets.
+- **Center.** The 3D viewport with a status overlay (60 FPS · 120 Hz · SIMULATING).
+- **Right.** The inspector, with sliders for gravity, time scale, iterations, substeps, stiffness, friction, and mass, and a wireframe toggle.
+- **Bottom.** Playback controls (step back, pause, step forward, reset) and a timeline.
 
-### Funcionalidades de la interfaz
+### Interface features
 
-| Área | Funcionalidad |
+| Area | Feature |
 |---|---|
-| Scene explorer | Seleccionar presets y cargar escenas |
-| Inspector | Modificar propiedades físicas en tiempo real |
-| Viewport | Cámara orbital, zoom y selección de objetos |
-| Simulation controls | Play, pause, reset, slow motion y step |
-| Object editor | Crear cuerpos y aplicar fuerzas manualmente |
-| Debug renderer | Normales, AABB, contactos, vectores y restricciones |
-| Telemetry | Energía cinética, potencial, momento y tiempos de ejecución |
-| Recording | Guardar y reproducir simulaciones, en V2 |
+| Scene explorer | Pick presets and load scenes |
+| Inspector | Change physical properties in real time |
+| Viewport | Orbit camera, zoom, and object selection |
+| Simulation controls | Play, pause, reset, slow motion, and step |
+| Object editor | Create bodies and apply forces by hand |
+| Debug renderer | Normals, AABBs, contacts, vectors, and constraints |
+| Telemetry | Kinetic and potential energy, momentum, and run times |
+| Recording | Save and replay simulations, in V2 |
 
-Una funcionalidad especialmente interesante sería poder agarrar cualquier objeto con el mouse mediante una restricción temporal y moverlo físicamente dentro de la escena.
+An especially interesting feature would be grabbing any object with the mouse through a temporary constraint and moving it physically within the scene.
 
 ## 11. Scientific Debugger
 
-En lugar de limitarse a mostrar FPS, el motor debería permitir entender qué está ocurriendo físicamente.
+Instead of just showing FPS, the engine should help you understand what is happening physically.
 
-Panel de ejemplo (datos ilustrativos, no benchmarks reales):
+Example panel (illustrative data, not real benchmarks):
 
-| Métrica | Valor |
+| Metric | Value |
 |---|---:|
-| Total energy | 48,32 J (inicial 48,50 J) |
-| Energy drift | −0,37 % |
+| Total energy | 48.32 J (initial 48.50 J) |
+| Energy drift | -0.37 % |
 | Bodies | 128 |
 | Contacts | 342 |
-| Physics tick | 1,82 ms |
+| Physics tick | 1.82 ms |
 
-Junto al panel, un gráfico de energía cinética, potencial y total en función del tiempo.
+Next to the panel, a chart of kinetic, potential, and total energy over time.
 
-Las métricas principales serían energía, momento, error de las restricciones, penetración residual, cantidad de contactos, tiempo por solver y divergencia del campo de velocidades para fluidos.
+The main metrics would be energy, momentum, constraint error, residual penetration, contact count, time per solver, and velocity field divergence for fluids.
 
-Esto le daría al proyecto un valor científico adicional: no solamente ver una simulación atractiva, sino evaluar si los resultados tienen sentido físico.
+This would give the project extra scientific value. Not just watching an attractive simulation, but judging whether the results make physical sense.
 
 ## 12. Public Engine API
 
-La API debe permitir construir escenas programáticamente sin depender de la interfaz visual.
+The API must allow building scenes in code without depending on the visual interface.
 
-Ejemplo de cómo debería verse su uso al finalizar el MVP:
+An example of how it should look at the end of the MVP:
 
 ```rust
 fn main() {
@@ -469,7 +476,7 @@ fn main() {
 
 ### Scene serialization
 
-Las escenas también podrán representarse mediante JSON para compartirlas o modificarlas sin recompilar.
+Scenes can also be written as JSON, to share them or change them without recompiling.
 
 ```json
 {
@@ -502,75 +509,80 @@ Las escenas también podrán representarse mediante JSON para compartirlas o mod
 
 ## 13. Testing & Physical Validation
 
-La otra IA no debería considerar que una simulación funciona solamente porque se ve bien.
+The implementing AI should not consider a simulation working just because it looks right.
 
-| Test | Validación |
+| Test | Validation |
 |---|---|
-| Free fall | Comparar con la solución analítica |
-| Elastic collision | Conservación de energía y momento |
-| Inelastic collision | Pérdida energética esperada |
-| Angular dynamics | Rotación libre sin torque externo |
-| Pendulum | Comparar período para ángulos pequeños |
-| Static equilibrium | Cuerpos apilados sin vibraciones excesivas |
-| Cloth equilibrium | Peso soportado por puntos de anclaje |
-| Cloth coupling | Reacción sobre los cuerpos en contacto |
-| Fluid projection | Reducción de la divergencia |
-| Determinism | Mismo seed, configuración y plataforma, mismo resultado |
+| Free fall | Compare against the analytic solution |
+| Elastic collision | Conservation of energy and momentum |
+| Inelastic collision | Expected energy loss |
+| Angular dynamics | Free rotation with no external torque |
+| Pendulum | Compare the period for small angles |
+| Static equilibrium | Stacked bodies without excessive jitter |
+| Cloth equilibrium | Weight carried by the anchor points |
+| Cloth coupling | Reaction on the bodies in contact |
+| Fluid projection | Divergence goes down |
+| Determinism | Same seed, configuration, and platform give the same result |
 
-Todos los algoritmos físicos deben tener tests headless, incluso antes de que exista una interfaz para visualizarlos.
+Every physics algorithm must have headless tests, even before there is an interface to visualize it.
 
 ## 14. Performance Requirements
 
-Estos serían objetivos iniciales de rendimiento, no garantías.
+These are initial performance targets, not guarantees.
 
-| Escena | Objetivo |
+| Scene | Target |
 |---|---|
-| Rigid bodies | 1.000 cuerpos |
-| Cloth mesh | 80 × 80 vértices |
-| 2D fluid grid | 256 × 256 celdas |
+| Rigid bodies | 1,000 bodies |
+| Cloth mesh | 80 × 80 vertices |
+| 2D fluid grid | 256 × 256 cells |
 | Rendering | 60 FPS |
 
-*Objetivos individuales para escenas de prueba en desktop, sujetos a benchmarks y hardware de referencia.*
+*Individual targets for desktop test scenes, subject to benchmarks and reference hardware.*
 
-Estrategia de optimización: empezar por CPU, utilizar estructuras de datos contiguas, evitar allocations durante cada tick, implementar spatial partitioning y, finalmente, trasladar a compute shaders las operaciones masivamente paralelizables.
+Optimization strategy:
+1. Start on the CPU.
+2. Use contiguous data structures.
+3. Avoid allocations during each tick.
+4. Implement spatial partitioning.
+5. Finally, move the massively parallel operations to compute shaders.
 
 ## 15. Development Roadmap
 
-**Phase 0 — Mathematical Foundation**
+**Phase 0 · Mathematical Foundation**
 
-Vectores, transformaciones, cuaterniones, integradores, world state, timestep fijo y tests analíticos.
+Vectors, transforms, quaternions, integrators, world state, a fixed timestep, and analytic tests.
 
-**Phase 1 — Rigid Body Engine**
+**Phase 1 · Rigid Body Engine**
 
-Esferas, cajas, planos, detección de colisiones, rotación, restitución, fricción y contact solver.
+Spheres, boxes, planes, collision detection, rotation, restitution, friction, and the contact solver.
 
-**Phase 2 — Visual Sandbox**
+**Phase 2 · Visual Sandbox**
 
-Renderer wgpu, cámara orbital, iluminación, inspector, debug rendering y selección de objetos.
+The wgpu renderer, orbit camera, lighting, inspector, debug rendering, and object selection.
 
-**Phase 3 — Constraint System**
+**Phase 3 · Constraint System**
 
-Implementación de XPBD, resortes, restricciones de distancia, péndulos y anclajes.
+XPBD, springs, distance constraints, pendulums, and anchors.
 
-**Phase 4 — Cloth Dynamics**
+**Phase 4 · Cloth Dynamics**
 
-Mallas deformables, restricciones estructurales, bending, shear y colisiones contra cuerpos rígidos. **MVP completo.**
+Deformable meshes, structural, bending, and shear constraints, and collisions against rigid bodies. **MVP complete.**
 
-**Phase 5 — Advanced Interactions**
+**Phase 5 · Advanced Interactions**
 
-Acoplamiento bidireccional completo, tearing, self-collision, soft bodies y continuous collision detection.
+Full two-way coupling, tearing, self-collision, soft bodies, and continuous collision detection.
 
-**Phase 6 — Eulerian Physics**
+**Phase 6 · Eulerian Physics**
 
-MAC Grid, advection, pressure solver, fluid-solid coupling y extensión a 3D.
+MAC grid, advection, pressure solver, fluid-solid coupling, and extension to 3D.
 
-**Phase 7 — GPU Acceleration**
+**Phase 7 · GPU Acceleration**
 
-Compute shaders, paralelización, escenas masivas y exploración de WebAssembly.
+Compute shaders, parallelism, massive scenes, and exploring WebAssembly.
 
-## 16. Instrucciones para la IA desarrolladora
+## 16. Instructions for the implementing AI
 
-Este sería el prompt inicial que acompañaría al spec:
+This would be the initial prompt that goes with the spec.
 
 ```text
 You are implementing Project Euler, a general-purpose interactive computational physics engine written in Rust.
@@ -608,34 +620,34 @@ Start by scaffolding the Cargo workspace, implementing the simulation world, bas
 Do not implement advanced features until the foundational simulation passes its physical validation tests.
 ```
 
-## 17. Referencias técnicas
+## 17. Technical references
 
-| Recurso | Utilidad |
+| Resource | Use |
 |---|---|
-| [Integration Basics](https://gafferongames.com/post/integration_basics/) | Integradores numéricos |
+| [Integration Basics](https://gafferongames.com/post/integration_basics/) | Numerical integrators |
 | [Fix Your Timestep](https://gafferongames.com/post/fix_your_timestep/) | Simulation loop |
-| [XPBD — Macklin & Müller](https://mmacklin.com/xpbd.pdf) | Solver de restricciones |
-| [Detailed Rigid Body Simulation with XPBD](https://diglib.eg.org/bitstream/handle/10.1111/cgf14105/v39i8pp101-112.pdf) | Dinámica de cuerpos rígidos |
-| [Fluids on a Grid](https://courses.physics.illinois.edu/cs418/fa2026/text/grid-fluids.html) | Física euleriana |
-| [Variational Fluid-Solid Coupling](https://www.cs.ubc.ca/~rbridson/docs/batty-siggraph2007-variationalcoupling.pdf) | Interacción fluido-sólido |
-| [Learn wgpu](https://sotrh.github.io/learn-wgpu/) | Renderizado en Rust |
+| [XPBD, Macklin and Müller](https://mmacklin.com/xpbd.pdf) | Constraint solver |
+| [Detailed Rigid Body Simulation with XPBD](https://diglib.eg.org/bitstream/handle/10.1111/cgf14105/v39i8pp101-112.pdf) | Rigid body dynamics |
+| [Fluids on a Grid](https://courses.physics.illinois.edu/cs418/fa2026/text/grid-fluids.html) | Eulerian physics |
+| [Variational Fluid-Solid Coupling](https://www.cs.ubc.ca/~rbridson/docs/batty-siggraph2007-variationalcoupling.pdf) | Fluid-solid interaction |
+| [Learn wgpu](https://sotrh.github.io/learn-wgpu/) | Rendering in Rust |
 
 ---
 
-## 18. Mi visión del proyecto a largo plazo
+## 18. Long-term vision
 
-No intentaría competir con otros motores físicos tradicionales. Haría que su diferencial sea la **experimentación con física computacional**.
+I would not try to compete with traditional physics engines. I would make **experimenting with computational physics** its differentiator.
 
-Imaginate poder abrir el programa y:
+Imagine opening the program and doing this:
 
-- Cambiar las leyes físicas de un universo.
-- Comparar dos métodos numéricos simultáneamente.
-- Visualizar las fuerzas invisibles que actúan sobre un sistema.
-- Observar fenómenos emergentes y comportamiento caótico.
-- Diseñar tus propios experimentos y compartirlos como archivos JSON.
+- Change the physical laws of a universe.
+- Compare two numerical methods side by side.
+- Visualize the invisible forces acting on a system.
+- Watch emergent phenomena and chaotic behavior.
+- Design your own experiments and share them as JSON files.
 
-Incluso podría terminar convirtiéndose en una herramienta educativa open source, además de un proyecto técnicamente interesante para tu portfolio.
+It could even become an open source educational tool, as well as a technically interesting portfolio project.
 
-**El primer objetivo concreto sería Gravity Net:** una esfera pesada que cae sobre una tela suspendida, la deforma, rebota y eventualmente la rompe. Esa sola escena involucra suficientes desafíos matemáticos, físicos y gráficos como para justificar buena parte de la arquitectura.
+**The first concrete goal would be Gravity Net.** A heavy sphere falls onto a hanging cloth, deforms it, bounces, and eventually tears it. That one scene involves enough mathematical, physical, and graphical challenges to justify a good part of the architecture.
 
-Las decisiones de Rust, 3D desktop, XPBD y el enfoque híbrido son propuestas mías, todavía no decisiones confirmadas por vos. Si tu intención original era desarrollar un motor estrictamente euleriano desde el comienzo, habría que modificar el orden de implementación.
+The choices of Rust, 3D desktop, XPBD, and the hybrid approach were proposals at the time, not yet confirmed decisions. If the original intent had been a strictly Eulerian engine from the start, the implementation order would have to change. The plan kept the hybrid approach, as Appendix B of [PLAN.md](PLAN.md) records.

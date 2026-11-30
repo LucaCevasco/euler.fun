@@ -1,226 +1,288 @@
-# Cómo funciona Euler
+# How Euler works
 
-Este documento explica el motor partiendo de lo que ves en la pantalla. Cada sección arranca por un control o un número de la interfaz, dice qué significa físicamente y después cómo lo calcula el motor.
+This document explains the engine starting from what you see on screen. Each section starts from a control or a number in the interface, says what it means physically, and then how the engine computes it.
 
-Es la versión aplicada de [SPEC.md](SPEC.md). La spec es la idea original. Este documento describe lo que está construido, o en construcción, y marca dónde nos apartamos de la spec y por qué. Las unidades son siempre del SI: metros, kilogramos, segundos, joules. El eje Y apunta hacia arriba.
+It is the applied version of [SPEC.md](SPEC.md). The spec is the original idea. This document describes what is built, and marks where we departed from the spec and why. Units are always SI: meters, kilograms, seconds, joules. The Y axis points up.
 
-## 1. El modelo mental: mundo, tick y frame
+## 1. The mental model: world, tick, and frame
 
-En Euler hay dos relojes que no hay que mezclar.
+Euler has two clocks that should not be mixed up.
 
-- **El tick** es un paso de la física. Siempre dura lo mismo, 1/120 de segundo simulado. Cada tick, el motor mueve todos los cuerpos y resuelve sus choques.
-- **El frame** es un dibujo en pantalla. Depende de tu monitor y puede durar cualquier cosa.
+- **A tick** is one physics step. It always lasts the same, 1/120 of a simulated second. Every tick, the engine moves all bodies and resolves their collisions.
+- **A frame** is one drawing on screen. It depends on your display and can last any amount of time.
 
-El overlay de arriba a la izquierda muestra los dos, por ejemplo `120 FPS · 120 Hz · SIMULATING`.
-- **FPS** son los frames por segundo, o sea cuántas veces se dibuja la escena.
-- **Hz** son los ticks por segundo de tiempo real, o sea cuántas veces avanza la física. A velocidad 1× da unos 120. En 0.25× da unos 30, y en pausa debería dar 0 (hoy no lo hace, se corrige en E3).
+The overlay in the top left shows both, for example `120 FPS · 120 Hz · SIMULATING`.
+- **FPS** is frames per second, how many times the scene is drawn.
+- **Hz** is ticks per real second, how many times the physics advances. At 1× it reads about 120, at 0.25× about 30, and paused it reads 0.
 
 ```mermaid
 flowchart LR
-    F[Frame nuevo] --> A[Acumulador suma<br/>el tiempo real x escala]
-    A --> T{¿Alcanza para<br/>un tick de 1/120 s?}
-    T -- sí --> K[Correr un tick]
+    F[New frame] --> A[Accumulator adds<br/>real time x scale]
+    A --> T{Enough for<br/>a 1/120 s tick?}
+    T -- yes --> K[Run one tick]
     K --> A
-    T -- no --> D[Dibujar, interpolando<br/>entre los dos últimos ticks]
+    T -- no --> D[Draw, interpolating<br/>between the last two ticks]
 ```
 
-¿Por qué un paso fijo? Porque así la física da el mismo resultado en una pantalla de 60 Hz, en una de 144 Hz o con frames irregulares. Hay un test que lo prueba. Si un frame tarda mucho, se corren como máximo 8 ticks y el resto del tiempo se descarta. La simulación se pone lenta en vez de entrar en una espiral donde cada frame tiene más atraso que el anterior.
+**Why a fixed step.** The physics then gives the same result on a 60 Hz display, on a 144 Hz display, or with irregular frames, and a test proves it. If a frame takes too long, at most 8 ticks run and the rest of the time is dropped. The simulation slows down instead of entering a spiral where every frame falls further behind than the last.
 
-Como los ticks no coinciden con los frames, el renderer dibuja una posición intermedia entre los dos últimos ticks. Eso es la interpolación, y por eso el movimiento se ve suave aunque los relojes no estén alineados.
+**Interpolation.** Ticks do not line up with frames, so the renderer draws a position between the last two ticks. That is why motion looks smooth even though the clocks are not aligned.
 
-**Determinismo.** La física corre en un solo hilo y recorre los cuerpos siempre en el mismo orden. Con la misma escena y las mismas acciones da los mismos bits, en cada corrida. Por eso un script puede reproducir una sesión exacta, y por eso las pruebas pueden comparar archivos byte por byte.
+**Determinism.** The physics runs on a single thread and always visits bodies in the same order. With the same scene and the same actions it gives the same bits on every run. That is why a script can replay an exact session, and why checks can compare files byte for byte.
 
-## 2. Barra inferior: controlar el tiempo
+## 2. Bottom bar: controlling time
 
-| Control | Qué hace |
+| Control | What it does |
 |---|---|
-| **Play / Pause** | Detiene o reanuda los ticks. La cámara y la interfaz siguen respondiendo. |
-| **Step** | Corre exactamente un tick, o sea 1/120 s simulado, esté en pausa o no. |
-| **Reset** | Reconstruye el preset desde cero y conserva la cámara y las capas de debug. |
-| **0.1× a 2×** | La escala de tiempo. A 0.25×, un segundo real equivale a 0.25 s simulados. El tick sigue durando 1/120 s, lo que cambia es cuántos ticks se corren por segundo. Por eso la física es idéntica en cámara lenta. |
+| **Play / Pause** | Stops or resumes ticks. The camera and the interface keep responding. |
+| **Step** | Runs exactly one tick, 1/120 s of simulated time, paused or not. |
+| **Reset** | Rebuilds the scene from scratch and keeps the camera and the debug layers. |
+| **0.1× to 2×** | The time scale. At 0.25×, one real second is 0.25 simulated seconds. The tick still lasts 1/120 s, and what changes is how many ticks run per second, which keeps the physics identical in slow motion. |
 
-## 3. Panel WORLD: las leyes del universo
+## 3. SCENE panel: files
+
+Every scene is a JSON file. The **Save** button writes the current world to the path in the text field, and **Load** reads it back. You can also start the sandbox with `--scene file.json`. The presets in `assets/scenes/` are generated by serializing the built-in presets, never written by hand.
+
+A file looks like this, shortened:
+
+```json
+{
+  "version": 1,
+  "name": "Springs",
+  "world": {"gravity": [0.0, -9.81, 0.0], "tickRateHz": 120, "substeps": 10,
+            "solverIterations": 1, "integrator": "semiImplicitEuler"},
+  "entities": [
+    {"type": "rigidBody", "shape": "sphere", "radius": 0.15, "mass": 1.0,
+     "position": [0.0, 1.73, 0.0], "bodyType": "dynamic", "...": "..."},
+    {"type": "distance", "a": 1, "b": null, "anchorA": [0, 0, 0],
+     "anchorB": [0.0, 3.0, 0.0], "restLength": 1.0, "compliance": 0.0125}
+  ]
+}
+```
+
+- **Bodies and joints share one list.** A joint names its bodies by their position in `entities`, and `null` means a fixed point in the world.
+- **A spring is saved as a `distance` joint with a compliance**, as section 5 explains.
+- **The tick rate is saved as `tickRateHz: 120`, not as `0.008333`.** That decimal does not give exactly the same number in the computer as 1/120, and it would break determinism.
+- **Every file is validated on load.** A bad file shows an error that names the field, such as `entities[1].radius: missing, a sphere needs it`, and the window keeps running.
+- **Saving and reloading gives the same world.** The engine computes a hash of everything the next tick reads, and it is identical before the save and after the reload.
+
+## 4. WORLD panel: the laws of the universe
 
 ### Gravity
 
-Es un vector en m/s², y por defecto vale `(0, -9.81, 0)`. Podés cambiarle la dirección o ponerla en cero en plena caída. Con gravedad cero, cada cuerpo que no está tocando nada sigue en línea recta a velocidad constante, que es la primera ley de Newton.
+A vector in m/s², `(0, -9.81, 0)` by default. You can change its direction or set it to zero in mid-fall. With zero gravity, every body that is not touching anything keeps going in a straight line at constant speed, which is Newton's first law.
 
 ### Time scale
 
-Es el mismo valor que los botones de la barra inferior, pero como slider continuo entre 0 y 2.
+The same value as the bottom bar buttons, as a continuous slider from 0 to 2.
 
 ### Integrator
 
-Elige cómo pasa el motor de "acá estoy y a esta velocidad voy" a "acá voy a estar dentro de un tick".
+Picks how the engine goes from "I am here moving at this speed" to "this is where I will be one tick from now".
 
-- **ExplicitEuler.** Primero mueve la posición con la velocidad vieja y después actualiza la velocidad. Es el método de Euler de los libros. Es simple, pero agrega energía de la nada. Un resorte simulado así oscila cada vez más fuerte. Con `dt = 0.1 s`, después de 20 s tiene 7.3 veces la energía con la que empezó.
-- **SemiImplicitEuler**, el valor por defecto. Primero actualiza la velocidad y después mueve la posición con la velocidad nueva. Cambiar ese orden alcanza para que la energía oscile alrededor del valor correcto en vez de crecer. El mismo resorte termina entre 0.9 y 1.1 veces la energía inicial.
+- **ExplicitEuler.** It moves the position with the old velocity first, then updates the velocity. This is the textbook Euler method. It is simple, but it adds energy out of nowhere, so a spring simulated this way oscillates harder and harder. With `dt = 0.1 s`, after 20 s it has 7.3 times the energy it started with.
+- **SemiImplicitEuler**, the default. It updates the velocity first, then moves the position with the new velocity. Swapping that order is enough for the energy to oscillate around the right value instead of growing. The same spring ends between 0.9 and 1.1 times its initial energy.
 
-Para verlo vos mismo, corré `cargo run --release -p physics-core --example mass_spring -- --dt 0.1`.
+Try it with `cargo run --release -p physics-core --example mass_spring -- --dt 0.1`.
 
-Una aclaración sobre el nombre del proyecto. El **método** de Euler, que es este integrador, no es lo mismo que la **descripción** euleriana, que observa magnitudes en puntos fijos del espacio y se usa para fluidos. Hoy el motor es lagrangiano, porque sigue a cada cuerpo. Los fluidos eulerianos en grilla están planeados para después del MVP. La spec lo explica en su sección 1.
+**A note on the project's name.** The Euler **method**, this integrator, is not the same as the Eulerian **description**, which watches quantities at fixed points in space and is used for fluids. Today the engine is Lagrangian, because it follows each body. Eulerian grid fluids are planned for after the MVP. Section 1 of the spec explains the difference.
 
-### Substeps e Iterations
+### Substeps and Iterations
 
-Estos dos sliders controlan la **precisión del solver**, la parte del motor que hace cumplir las reglas: que dos cuerpos no se atraviesen, que un péndulo mantenga su largo, que una tela no se estire de más.
+These two sliders set the **solver precision**. The solver is the part of the engine that enforces the rules: two bodies do not pass through each other, a pendulum keeps its length, a cloth does not overstretch.
 
-- **Substeps.** Cada tick se parte en esta cantidad de pasos más chicos. Por defecto son 10, así que cada substep dura 1/1200 s.
-- **Iterations.** Cuántas veces se recorren todas las reglas dentro de cada substep. Por defecto es 1.
+- **Substeps.** Each tick is split into this many smaller steps. The default is 10, so each substep lasts 1/1200 s.
+- **Iterations.** How many times all the rules are visited within each substep. The default is 1.
 
-Más de cualquiera de los dos da más precisión y cuesta más tiempo de CPU. La spec proponía 2 substeps y 8 iteraciones. Medimos todas las combinaciones, y partir el tiempo rinde mucho más que repetir:
+More of either gives more precision and costs more CPU time. The spec proposed 2 substeps and 8 iterations. We measured every combination, and splitting time pays off far more than repeating:
 
-| Substeps / iteraciones | Una torre de cajas se desvía, a 30 s | Un péndulo de 5° conserva, a 20 s | Tick con 1000 esferas |
+| Substeps / iterations | A box tower drifts, after 30 s | A 5° pendulum keeps, after 20 s | Tick with 1000 spheres |
 |---|---|---|---|
-| 2 / 8 | 160 mm | 3.52° | no medido |
+| 2 / 8 | 160 mm | 3.52° | not measured |
 | 10 / 1 | 46 mm | 4.66° | 3.33 ms |
 | 20 / 1 | 3 mm | 4.83° | 6.08 ms |
 
-10 / 1 es la mayor precisión que entra cómoda en el presupuesto de 4 ms por tick. Algunas escenas que necesitan conservar mejor la energía, como los péndulos de E3, piden más substeps por su cuenta.
+10 / 1 is the most precision that fits comfortably in the 4 ms budget per tick. A scene can ask for more on its own, and the panel shows its value when it loads:
 
-## 4. El solver: XPBD
+- **Chaos Theory runs at 300 substeps.** Its pendulums lose 7.8 percent of their energy over 20 s at 120 substeps, 4.1 percent at 240, and 2.9 percent at 300. With only four bodies, a tick still takes about half a millisecond.
+- **Newton's Cradle runs at 40.**
 
-Todo lo que es una regla entre cuerpos lo resuelve un único solver, **XPBD** (Extended Position Based Dynamics). Eso incluye un contacto, una articulación, un resorte y, en E4, cada hilo de una tela. Seguimos a Müller y otros, *Detailed Rigid Body Simulation with Extended Position Based Dynamics*, 2020.
+## 5. The solver: XPBD
 
-La idea es simple. En vez de calcular fuerzas y esperar que los cuerpos terminen donde deben, el solver mueve las posiciones directamente para que cumplan cada regla, y después deduce de esa corrección la velocidad que tuvo que haber.
+Every rule between bodies is handled by a single solver, **XPBD** (Extended Position Based Dynamics). That covers a contact, a joint, a spring, the mouse grab, and, in E4, every thread of a cloth. We follow Müller et al., *Detailed Rigid Body Simulation with Extended Position Based Dynamics*, 2020.
 
-Cada substep hace esto:
+The idea is simple. Instead of computing forces and hoping bodies end up where they should, the solver moves positions directly so they satisfy each rule, and then derives from that correction the velocity that must have happened.
+
+Each substep does this:
 
 ```mermaid
 flowchart TD
-    P[1. Predecir: mover cada cuerpo<br/>con su velocidad y la gravedad] --> C[2. Detectar contactos]
-    C --> S[3. Corregir posiciones para<br/>cumplir cada regla]
-    S --> V[4. Pasada de velocidades:<br/>rebote y fricción]
+    P[1. Predict: move each body<br/>with its velocity and gravity] --> C[2. Detect contacts]
+    C --> S[3. Correct positions to<br/>satisfy each rule]
+    S --> V[4. Velocity pass:<br/>bounce and friction]
 ```
 
-**La compliance.** Cada regla tiene una compliance, que es la inversa de la rigidez. Con compliance 0 la regla es rígida, como un contacto o una barra de péndulo. Con compliance mayor que 0 la regla es elástica: un resorte de rigidez `k` es una regla de distancia con compliance `1/k`. Lo bueno de XPBD es que la rigidez no depende de cuántos substeps o iteraciones uses. Un resorte de 100 N/m se comporta como tal con 5 substeps o con 40. En los resortes clásicos no pasa, y por eso las telas rígidas suelen explotar.
+**Compliance.** Every rule has a compliance, the inverse of stiffness.
+- At compliance 0 the rule is rigid, like a contact or a pendulum rod.
+- Above 0 it is elastic. A spring of stiffness `k` is a distance rule with compliance `1/k`.
+- The good part of XPBD is that stiffness does not depend on how many substeps or iterations you use. A 100 N/m spring behaves like one at 5 substeps or at 40. That is not true of classic springs, and it is why stiff cloth usually explodes.
+- The measured spring periods match `2π √(m/k)` within 0.03 percent.
 
-**Rotación.** Cuando una regla empuja un punto que no es el centro de un cuerpo, el solver reparte la corrección entre mover y girar el cuerpo, según su masa y su inercia en esa dirección. Por eso una caja que cae de canto termina girando.
+**Rotation.** When a rule pushes a point that is not a body's center, the solver splits the correction between moving and turning the body, according to its mass and its inertia in that direction. That is why a box that lands on an edge ends up spinning.
 
-**Por qué un solo solver.** La spec metía XPBD recién en la fase 3, para articulaciones. Lo adelantamos a E1 para los cuerpos rígidos. Así, en E4, la tela y la esfera de Gravity Net se empujan mutuamente dentro del mismo sistema, sin dos motores que se pasen la pelota.
+**Why one solver.** The spec brought XPBD in at phase 3, for joints. We moved it to E1 for rigid bodies. In E4 the cloth and the Gravity Net sphere then push each other inside the same system, with no two engines passing the ball back and forth.
 
-## 5. Choques: cómo se detectan
+### JOINTS panel
 
-La detección se hace en dos fases, para no comparar cada cuerpo con todos los demás.
+Each pendulum rod or spring in the scene gets a row with a logarithmic slider.
+- All the way left reads **rigid**, compliance 0.
+- Moving right makes the joint softer, and the label shows the stiffness in N/m.
 
-1. **Fase amplia.** Cada cuerpo tiene una caja alineada a los ejes que lo envuelve, su **AABB**. El motor ordena esas cajas sobre un eje y descarta rápido los pares que no se pueden tocar. Es el algoritmo *sweep and prune*.
-2. **Fase fina.** Para los pares que quedan, calcula el punto de contacto exacto, la **normal**, que es la dirección en la que se empujan, y la profundidad. Los pares soportados son:
-   - esfera con esfera,
-   - esfera con plano,
-   - esfera con caja,
-   - caja con plano,
-   - caja con caja, que usa el teorema del eje separador y recorta las caras para obtener varios puntos de contacto.
+Change it mid-run and the oscillation period jumps to the new analytic value at once. A check measured 1.405 s at 20 N/m and 0.702 s at 80 N/m, exactly as `2π √(m/k)` predicts.
 
-Las capas de **DEBUG DRAW** muestran justamente esto:
+### Grabbing with the mouse
 
-| Capa | Qué ves | Para qué sirve |
+Dragging a body creates a temporary rule between the point you clicked and the cursor.
+- **Where the point goes.** It stays at the same depth from the camera, so the body moves in the plane you are looking at.
+- **How firmly it is held.** The rule's stiffness grows with the body's mass, so a heavy sphere and a light one both follow the cursor.
+- **No teleporting.** Since it is just another XPBD rule, the body keeps its inertia, swings, and collides with everything on the way.
+- **On release** the rule disappears and the body falls freely.
+- **It never ends up in a saved scene.** The grab lives apart from the scene's own joints.
+
+## 6. Collisions: how they are detected
+
+Detection runs in two phases, so the engine does not compare every body with every other one.
+
+1. **Broad phase.** Each body has an axis-aligned box that wraps it, its **AABB**. The engine sorts those boxes along one axis and quickly drops the pairs that cannot touch. This is the *sweep and prune* algorithm.
+2. **Narrow phase.** For the pairs that remain, it computes the exact contact point, the **normal**, which is the direction they push each other, and the depth. The supported pairs are these:
+   - sphere and sphere,
+   - sphere and plane,
+   - sphere and box,
+   - box and plane,
+   - box and box, which uses the separating axis theorem and clips faces to get several contact points.
+
+The **DEBUG DRAW** layers show exactly this:
+
+| Layer | What you see | What it is for |
 |---|---|---|
-| **AABBs** | Las cajas de la fase amplia. | Ver qué pares considera el motor. |
-| **Contacts** | Un punto por cada contacto activo. | Ver dónde se tocan los cuerpos. |
-| **Normals** | Una línea desde cada contacto en la dirección del empuje. | Ver hacia dónde empuja cada choque. |
-| **Wireframe** | La malla de cada cuerpo, sin relleno. | Ver la geometría y la rotación. |
+| **AABBs** | The broad phase boxes. | See which pairs the engine considers. |
+| **Contacts** | A point for each active contact. | See where bodies touch. |
+| **Normals** | A line from each contact along the push. | See which way each collision pushes. |
+| **Wireframe** | Each body's mesh, unfilled. | See geometry and rotation. |
+| **Trails** | The path each body traced. | See trajectories, such as the two Chaos Theory pendulums splitting apart. |
 
-Prender o apagar una capa nunca cambia la física. Hay una prueba que compara la telemetría con y sin capas.
+Turning a layer on or off never changes the physics. A check compares the telemetry with and without layers.
 
-## 6. Panel SELECTED BODY: un cuerpo
+## 7. SELECTED BODY panel: one body
 
-Hacé click en un cuerpo para seleccionarlo. Los campos son:
+Click a body to select it. The fields are these:
 
-| Campo | Qué significa |
+| Field | What it means |
 |---|---|
-| **Body** | El índice del cuerpo en el mundo. |
-| **Shape** | Esfera, caja o plano, con sus medidas. |
-| **Mass** | Masa en kg. No aparece en los cuerpos estáticos, como el piso, que se tratan como de masa infinita. Duplicar la masa no cambia cómo cae algo, que es lo de Galileo, pero sí cuánto empuja a otros al chocar. |
-| **Restitution** | Cuánto rebota, entre 0 y 1. Con 0 el cuerpo se queda pegado al chocar. Con 1 rebota a la misma altura, en un choque perfectamente elástico. Por ejemplo, con 0.5 sale con la mitad de la velocidad con la que llegó. |
-| **Friction μs, μd** | Los coeficientes de Coulomb. **μs**, estático, dice cuánto cuesta empezar a deslizar. **μd**, dinámico, frena lo que ya desliza. Una caja sobre una rampa queda quieta si la tangente de la inclinación es menor que μs. |
-| **Position, Velocity, Speed** | Posición en m, velocidad en m/s y su módulo. |
+| **Body** | The body's index in the world, and its type. |
+| **Shape** | Sphere, box, or plane, with its size. |
+| **Mass** | Mass in kg. Static bodies, like the floor, do not show it, because they count as infinitely heavy. Doubling the mass does not change how something falls, as Galileo found, but it does change how hard it pushes others in a collision. |
+| **Restitution** | How much it bounces, from 0 to 1. At 0 the body sticks on impact. At 1 it bounces back to the same height, a perfectly elastic collision. At 0.5 it leaves with half the speed it arrived with. |
+| **Friction μs, μd** | The Coulomb coefficients. **μs**, static, says how hard it is to start sliding. **μd**, dynamic, slows down what is already sliding. A box on a ramp stays put if the tangent of the slope is less than μs. |
+| **Position, Velocity, Speed** | Position in m, velocity in m/s, and its magnitude. |
 
-**Cómo se combinan dos materiales.** Cuando chocan dos cuerpos, el contacto usa el promedio de sus coeficientes. Una esfera con restitución 1 que cae sobre un piso con 0.5 rebota con 0.75.
+**How two materials combine.** When two bodies collide, the contact uses the average of their coefficients. A sphere with restitution 1 falling on a floor with 0.5 bounces with 0.75.
 
-**Rebote y fricción en el solver.** Los dos se aplican en la pasada de velocidades, el paso 4 del substep. La fricción estática también vive ahí, y eso tiene un costo medido. Una caja en una rampa de 15° que debería estar quieta se arrastra a 3.9 mm/s. Está anotado como debilidad conocida y tiene un arreglo candidato en el plan.
+**Bounce and friction in the solver.** Both are applied in the velocity pass, step 4 of the substep. Static friction lives there too, which has a measured cost. A box on a 15° ramp that should stay still creeps at 3.9 mm/s. It is recorded as a known weakness and the plan names a candidate fix.
 
-## 7. Panel TELEMETRY: la física en números
+## 8. TELEMETRY panel: physics as numbers
 
-Este panel es el "debugger científico" de la spec. No dice solamente que algo se ve bien. Dice si tiene sentido físico.
+This panel is the spec's "scientific debugger". It does not just say that something looks right. It says whether it makes physical sense.
 
-| Número | Qué es | Cómo se calcula |
+| Number | What it is | How it is computed |
 |---|---|---|
-| **Kinetic** | Energía de movimiento, en J. | Para cada cuerpo, `½ m v²` de traslación más `½ ωᵀ I ω` de rotación. |
-| **Potential** | Energía por altura, en J. | `m g h`, con la altura medida desde y = 0. |
-| **Total** | La suma de las dos. | Sin choques ni fricción, debería quedarse quieta. |
-| **Drift** | Cuánto cambió la energía total desde el primer tick después de cargar o resetear, en porcentaje. | `(E − E₀) / |E₀|` |
-| **Momentum** | Momento lineal, en kg·m/s. | `Σ m v`. Sin gravedad ni piso, se conserva exacto. |
-| **Ang. mom.** | Momento angular, en kg·m²/s. | `Σ (r × m v + I ω)`, alrededor del origen. |
-| **Bodies** | Cuántos cuerpos hay, contando el piso. | |
-| **Contacts** | Cuántos contactos activos hubo en el último tick. | |
-| **Tick** | Cuánto tardó la CPU en calcular un tick, en ms. | Para ir a 120 Hz tiene que quedar bien debajo de 8.3 ms. |
+| **Kinetic** | Energy of motion, in J. | For each body, `½ m v²` of translation plus `½ ωᵀ I ω` of rotation. |
+| **Potential** | Energy from height, in J. | `m g h`, with height measured from y = 0. |
+| **Total** | The sum of both. | Without collisions or friction, it should stay constant. |
+| **ΔE vs start** | How much total energy changed since the first tick after a load or reset, in percent. | `(E − E₀) / abs(E₀)` |
+| **Momentum** | Linear momentum, in kg·m/s. | `Σ m v`. With no gravity and no floor it is conserved exactly. |
+| **Ang. mom.** | Angular momentum, in kg·m²/s. | `Σ (r × m v + I ω)`, around the origin. |
+| **Bodies** | How many bodies there are, counting the floor. | |
+| **Contacts** | How many contacts were active in the last tick. | |
+| **Tick** | How long the CPU took to compute one tick, in ms. | To run at 120 Hz it must stay well under 8.3 ms. |
 
-**Cómo leer el Drift.** Es la métrica que más se presta a confusión. Si los cuerpos chocan con restitución menor que 1 o hay fricción, la energía se pierde **a propósito**, igual que en el mundo real. En `falling-spheres` el Drift llega a −80 %, y eso no es un error numérico, es energía que se fue en los rebotes. El Drift mide error del método solo en escenas sin pérdidas, como un péndulo o un resorte. E3 le cambia el nombre para que no parezca un error.
+**How to read ΔE.** If bodies collide with restitution under 1, or there is friction, energy is lost **on purpose**, as in the real world. In `falling-spheres` ΔE reaches −80 percent, and that is energy that went into the bounces, not numerical error. ΔE measures the method's error only in lossless scenes, like a pendulum or a spring. In Chaos Theory it stays under 3 percent over 20 s.
 
-## 8. Presets y escenas
+## 9. The presets
 
-Un preset es una escena armada solo con la API pública del motor. No tiene física propia. Hoy hay dos:
+A preset is a scene built only through the engine's public API. It has no physics of its own. Every preset is also a file in `assets/scenes/`.
 
-- **falling-spheres.** Una grilla de 7 por 7 esferas que caen desde entre 0.5 y 1.5 m sobre un piso. Es la escena para mirar rebotes, contactos y el panel de energía.
-- **crowd.** 1000 esferas apiladas. Es la escena para medir rendimiento.
+- **falling-spheres.** A 7 by 7 grid of spheres dropped from 0.5 to 1.5 m onto a floor. The scene for watching bounces, contacts, and the energy panel.
+- **crowd.** 1000 spheres in a pile. The scene for measuring performance.
+- **chaos-theory.** Two double pendulums that start one millionth of a radian apart. At first they move as one, and their angles split by more than 0.1 rad after about 7.6 s. That sensitivity to initial conditions is what defines chaos, and the trails make it visible.
+- **newtons-cradle.** Five hanging balls with the first one pulled back 30°. This is a hard case for a solver like ours.
+  - With the balls touching, every contact in the row is solved in the same substep, and the solver spreads the impact over all of them. The far ball then leaves with only 30 percent of the striker's speed.
+  - With 1 mm gaps, each impact lands in its own substep and passes the whole momentum on. The far ball leaves with 100.0 percent of the speed, and the middle balls keep 0.2 percent.
+- **springs.** Three masses hanging from springs of 20, 80, and 320 N/m. Each oscillates with its own period, `2π √(m/k)`.
 
-**Lo que trae E3.**
-- **Chaos Theory.** Dos péndulos dobles que arrancan a una millonésima de radián de distancia. Al principio se mueven igual, y a los pocos segundos sus trayectorias se separan por completo. Es la sensibilidad a las condiciones iniciales que define al caos, y una estela dibuja el recorrido de cada uno.
-- **Newton's Cradle.** La fila de bolas colgadas. Sirve para estudiar cómo se transmiten el momento y la energía. Es difícil para un solver como el nuestro, que tiende a repartir el golpe entre todas las bolas en vez de pasárselo a la última. Lo vamos a medir y a reportar tal cual dé.
-- **Escenas en JSON.** Toda escena se puede guardar en un archivo, editar a mano y cargar con `--scene archivo.json`. Si un archivo tiene un error, la ventana muestra cuál campo falla y sigue funcionando. El archivo guarda la frecuencia del tick como `tickRateHz: 120` y no como `0.008333`, porque ese decimal no da exactamente el mismo número en la computadora y rompería el determinismo.
-- **Resortes y agarre con el mouse.** Agarrar un cuerpo crea una regla temporal entre el punto que clickeaste y el cursor. El cuerpo te sigue con su inercia, y al soltarlo cae libre.
+## 10. Cloth and Gravity Net (E4, next)
 
-## 9. Telas y Gravity Net (E4)
+A cloth is a grid of particles joined by distance rules, all solved by the same XPBD solver. There are three kinds of rule, each with its own compliance:
 
-Una tela es una grilla de partículas unidas por reglas de distancia, todas resueltas por el mismo solver XPBD. Hay tres tipos de reglas, y cada una con su propia compliance:
-
-| Regla | Une | Controla |
+| Rule | Joins | Controls |
 |---|---|---|
-| **Structural** | Cada partícula con sus vecinas en horizontal y vertical. | Cuánto se estira la tela. |
-| **Shear** | Las diagonales. | Cuánto se deforma en rombo. |
-| **Bending** | Partículas a dos lugares de distancia. | Cuánto le cuesta doblarse. Es la diferencia entre seda y lona. |
+| **Structural** | Each particle with its horizontal and vertical neighbors. | How much the cloth stretches. |
+| **Shear** | The diagonals. | How much it skews into a diamond. |
+| **Bending** | Particles two places apart. | How hard it is to fold. It is the difference between silk and canvas. |
 
-**Pins.** Son partículas fijas, de masa infinita, y de ahí cuelga la tela.
+**Pins.** Pins are fixed particles of infinite mass, and the cloth hangs from them.
 
-**Acoplamiento.** Es cómo se afectan la tela y los cuerpos rígidos entre sí.
-- En el modo **de dos vías**, la tela frena a la esfera y la esfera hunde a la tela. Como el solver es uno solo, el empuje también puede hacer girar al cuerpo.
-- En el modo **de una vía**, la tela se deforma pero la esfera cae como si la tela no existiera. Sirve para comparar.
+**Coupling.** This is how cloth and rigid bodies affect each other.
+- In **two-way** mode, the cloth slows the sphere and the sphere pushes the cloth down. Since there is a single solver, the push can also spin the body.
+- In **one-way** mode, the cloth deforms but the sphere falls as if the cloth were not there. It is useful for comparison.
 
-**Desgarro.** XPBD calcula la fuerza que hace cada regla. Cuando la fuerza de un hilo structural supera el umbral `tear_threshold`, ese hilo se corta.
+**Tearing.** XPBD computes the force each rule exerts. When the force in a structural thread passes the `tear_threshold`, that thread breaks.
 
-**Gravity Net** junta todo eso. Una esfera de 4 kg cae sobre una tela de 40 por 40 colgada de sus esquinas. La tela se hunde, la esfera rebota y se acomoda. Con una esfera de 200 kg y el desgarro activado, la atraviesa. Las pruebas de E4 miden que el hundimiento crezca con la masa, que ninguna partícula termine dentro de la esfera y que las fuerzas en los pins sumen el peso de la tela.
+**Gravity Net** puts it all together.
+- A 4 kg sphere falls onto a 40 by 40 cloth hung by its corners. The cloth sags, the sphere bounces and settles.
+- A 200 kg sphere with tearing on goes straight through.
 
-## 10. Scripts, capturas y telemetría
+The E4 checks measure three things. Sag grows with mass. No particle ends up inside the sphere. The pin forces add up to the cloth's weight.
 
-Todas las acciones de la interfaz son un mismo tipo de comando, `UiCommand`. El botón Pause y la línea `(2400, Pause)` de un script ejecutan exactamente el mismo código. Con eso se consiguen tres cosas:
+## 11. Scripts, screenshots, and telemetry
 
-- **Reproducir sesiones.** Un script en RON lista comandos con el frame en el que se ejecutan.
-- **Verificar sin manos.** `--capture <carpeta>` guarda un PNG en cada `Capture("nombre")` del script, y `--telemetry <archivo>` escribe una línea JSON por tick. Así se prueba cada etapa sobre el binario real.
-- **Grabar demos.** El video de cada etapa se graba mientras corre un script.
+Every interface action is the same kind of command, `UiCommand`. The Pause button, a mouse drag, and the script line `(2400, Pause)` run exactly the same code. That gives three things:
 
-Los comandos disponibles hoy son estos:
-- `Pause`, `Resume`, `Step`, `Reset`, `LoadPreset`.
-- `SetGravity`, `SetTimeScale`, `SetSubsteps`, `SetIterations`, `SetIntegrator`.
-- `Select`, `SetMass`, `SetRestitution`, `SetFriction`.
-- `Orbit`, `Spin`, `Zoom`, `SetDebug`.
-- `Capture`, `Quit`.
+- **Replaying sessions.** A RON script lists commands with the frame they run on.
+- **Checking without hands.** `--capture <dir>` saves a PNG at each `Capture("name")` in the script, and `--telemetry <file>` writes one JSON line per tick. Add `--trace` to include every body's state and the grab in each line. This is how each stage is tested on the real binary.
+- **Recording demos.** Each stage's video is recorded while a script runs.
 
-## 11. Rendimiento
+These are the available commands:
 
-Las mediciones son en un Apple M5. El detalle está en [perf.md](perf.md).
+| Group | Commands |
+|---|---|
+| Time | `Pause`, `Resume`, `Step`, `Reset` |
+| Scenes | `LoadPreset`, `LoadScene`, `SaveScene` |
+| World | `SetGravity`, `SetTimeScale`, `SetSubsteps`, `SetIterations`, `SetIntegrator` |
+| Bodies and joints | `Select`, `SetMass`, `SetRestitution`, `SetFriction`, `SetCompliance` |
+| Mouse grab | `Grab`, `MoveGrab`, `Release` |
+| Camera and view | `Orbit`, `Spin`, `Zoom`, `SetDebug` |
+| Output | `Capture`, `Quit` |
 
-| Medida | Resultado | Límite |
+## 12. Performance
+
+These are measured on an Apple M5. The details are in [perf.md](perf.md).
+
+| Measurement | Result | Limit |
 |---|---|---|
-| Un tick con 1000 esferas en contacto | 3.5 ms | 4 ms |
-| Frame del sandbox con 1000 esferas, p95 | 8.6 ms | 16.7 ms, o sea 60 FPS |
+| One tick with 1000 spheres in contact | 3.5 ms | 4 ms |
+| Sandbox frame with 1000 spheres, p95 | 8.6 ms | 16.7 ms, which is 60 FPS |
+| Loading the largest scene file, 1005 bodies | 0.9 ms | 50 ms |
 
-Hay dos reglas de arquitectura que cuidan estos números. El tick no pide memoria nueva: reutiliza la que ya tiene. Y el motor no depende de nada gráfico.
+Two architecture rules protect these numbers. A tick never asks for new memory and reuses what it already has. And the engine depends on nothing graphical.
 
-## 12. Dónde nos apartamos de la spec
+## 13. Where we depart from the spec
 
-| Spec | Euler | Por qué |
+| Spec | Euler | Why |
 |---|---|---|
-| XPBD en la fase 3. | XPBD desde E1, para todo. | Un solo solver permite el acoplamiento de dos vías en las telas sin reescribir nada. |
-| 2 substeps y 8 iteraciones. | 10 substeps y 1 iteración. | Medido. Partir el tiempo da mucha más precisión por el mismo costo. |
-| Desgarro en la fase 5. | Desgarro en E4. | Gravity Net lo necesita, y XPBD ya calcula la fuerza de cada hilo. |
-| `timestep: 0.008333` en el JSON. | `tickRateHz: 120`. | El decimal no reproduce exacto el mismo número y rompería el determinismo. |
-| La inercia como matriz 3×3. | La inercia como sus tres ejes principales. | Es igual de exacto para estas formas, y más simple y rápido. |
+| XPBD in phase 3. | XPBD from E1, for everything. | A single solver allows two-way cloth coupling without rewriting anything. |
+| 2 substeps and 8 iterations. | 10 substeps and 1 iteration by default, and more per scene when needed. | Measured. Splitting time gives far more precision for the same cost. |
+| Tearing in phase 5. | Tearing in E4. | Gravity Net needs it, and XPBD already computes each thread's force. |
+| `timestep: 0.008333` in the JSON. | `tickRateHz: 120`. | The decimal does not reproduce the exact same number and would break determinism. |
+| Inertia as a 3×3 matrix. | Inertia as its three principal axes. | Just as exact for these shapes, and simpler and faster. |
+| Newton's Cradle with touching balls. | 1 mm gaps. | Measured. Touching balls pass on only 30 percent of the speed with this solver. |

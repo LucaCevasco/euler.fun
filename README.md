@@ -1,72 +1,92 @@
 # Euler
 
-Un motor de física escrito desde cero en Rust, con un laboratorio 3D para jugar con él.
+A physics engine written from scratch in Rust, with a 3D lab to play with it.
 
-No es un motor para videojuegos. Es un lugar para experimentar con física computacional. Podés cambiar la gravedad en plena caída, frenar el tiempo, comparar dos métodos numéricos o prender las capas que muestran lo que normalmente no se ve: contactos, normales, cajas de colisión.
+It is not a game engine. It is a place to experiment with computational physics. You can change gravity in the middle of a fall, slow time down, compare two numerical methods, grab a pendulum and throw it, or turn on the layers that show what you normally cannot see: contacts, normals, collision boxes.
 
-El primer gran objetivo es **Gravity Net**. Una esfera pesada cae sobre una tela colgada de sus cuatro esquinas, la estira, rebota y, si pesa demasiado, la rompe.
+The first big goal is **Gravity Net**. A heavy sphere falls onto a cloth hung by its four corners, stretches it, bounces back, and tears through it if it is heavy enough.
 
-![Esferas en reposo sobre la grilla del sandbox](docs/review/e2-review-boot.png)
+![Two double pendulums that start one millionth of a radian apart](docs/review/e3-review-chaos.png)
 
-## Qué podés hacer hoy
+## What you can do today
 
-- **Ver caer y chocar cuerpos rígidos.** Esferas, cajas y planos, con rotación, rebote y fricción.
-- **Cambiar las leyes del mundo en vivo.** Gravedad, velocidad del tiempo, precisión del solver y método de integración, sin reiniciar.
-- **Editar un cuerpo.** Hacé click en uno y cambiale la masa, el rebote o la fricción mientras se mueve.
-- **Pausar y avanzar de a un paso.** Cada paso es 1/120 de segundo simulado.
-- **Mirar adentro de la simulación.** Debug draw de cajas de colisión (AABB), puntos de contacto, normales y wireframe.
-- **Leer la física en números.** Energía cinética, potencial y total, momento lineal y angular, cantidad de contactos y cuánto tarda cada paso.
-- **Automatizar todo.** Un script puede manejar la ventana, sacar capturas y guardar la telemetría. Así se verifica cada etapa.
+- **Watch rigid bodies fall and collide.** Spheres, boxes, and planes, with rotation, bounce, and friction.
+- **Grab anything with the mouse.** Drag a body and it follows the cursor with its own inertia. Let go and it falls freely.
+- **Change the laws of the world live.** Gravity, time scale, solver precision, and the integration method, without restarting.
+- **Edit a body or a joint.** Click a body to change its mass, bounce, or friction while it moves. Turn a rigid rod into a soft spring with one slider.
+- **Watch chaos happen.** Two double pendulums start one millionth of a radian apart and end up doing completely different things.
+- **Save and share experiments.** Every scene is a JSON file you can save, edit by hand, and load again.
+- **Pause and step.** Each step is 1/120 of a simulated second.
+- **Look inside the simulation.** Debug draw of collision boxes (AABBs), contact points, normals, wireframe, and trails.
+- **Read the physics as numbers.** Kinetic, potential, and total energy, linear and angular momentum, contact count, and how long each step takes.
+- **Script everything.** A script can drive the window, take screenshots, and record telemetry. That is how every stage is verified.
 
-![Con debug draw de contactos, normales y AABBs](docs/review/e2-review-debug-on.png)
+![Newton's Cradle](docs/review/e3-review-cradle.png)
 
-## Cómo correrlo
+## Running it
 
-Necesitás [Rust](https://rustup.rs). El repo fija la versión en `rust-toolchain.toml` y `rustup` la instala solo. Por ahora está probado en macOS con Metal.
+You need [Rust](https://rustup.rs). The repo pins the version in `rust-toolchain.toml` and `rustup` installs it for you. It is tested on macOS with Metal so far.
 
 ```sh
-cargo run --release -p sandbox -- --preset falling-spheres
+cargo run --release -p sandbox -- --preset chaos-theory
 ```
 
-Otro preset disponible es `crowd`, con 1000 esferas.
-
-### La ventana
-
-| Zona | Qué hace |
+| Preset | What it shows |
 |---|---|
-| Izquierda, **PRESETS** | Elegís la escena. |
-| Centro, viewport | La escena en 3D. Arriba a la izquierda dice a cuántos FPS dibuja, a cuántos Hz corre la física y si está simulando o en pausa. |
-| Derecha, **WORLD** | Gravedad, escala de tiempo, substeps, iteraciones e integrador. |
-| Derecha, **DEBUG DRAW** | Capas de depuración. |
-| Derecha, **SELECTED BODY** | El cuerpo que clickeaste, con su masa, rebote, fricción, posición y velocidad. |
-| Derecha, **TELEMETRY** | Energía, momento, contactos y tiempo por paso. |
-| Abajo | Play o Pause, Step, Reset y velocidades de 0.1× a 2×. |
+| `falling-spheres` | A 7 by 7 grid of spheres falling onto a floor. Bounces, contacts, and energy loss. |
+| `chaos-theory` | Two double pendulums one millionth of a radian apart. Their trails split after about 7 seconds. |
+| `newtons-cradle` | Five hanging balls. The far ball leaves with the striker's speed. |
+| `springs` | Three masses on springs of different stiffness, each with its own period. |
+| `crowd` | 1000 spheres in a pile, for performance. |
 
-Con el mouse:
-- **Arrastrar** sobre la escena orbita la cámara.
-- **La rueda** hace zoom.
-- **Hacer click** en un cuerpo lo selecciona.
-
-Qué significa cada número y cada slider está explicado en [docs/ENGINE.md](docs/ENGINE.md).
-
-### Sin ventana
-
-El motor no depende de la parte gráfica. Hay ejemplos que corren en la terminal y escriben una línea JSON de telemetría por tick, en pantalla o en un archivo con `--telemetry out.json`:
+Every preset also exists as a file in `assets/scenes/`, so you can open one, change it, and load it:
 
 ```sh
-# Euler explícito gana energía, semi-implícito la conserva
+cargo run --release -p sandbox -- --scene assets/scenes/newtons-cradle.json
+```
+
+### The window
+
+| Area | What it does |
+|---|---|
+| Left, **PRESETS** | Pick a scene. |
+| Center, viewport | The 3D scene. The top left shows how many frames per second it draws, how many physics steps per second it runs (Hz), and whether it is simulating or paused. |
+| Right, **SCENE** | The scene name, a file path, and the **Save** and **Load** buttons. |
+| Right, **WORLD** | Gravity, time scale, substeps, iterations, and integrator. |
+| Right, **DEBUG DRAW** | Debug layers, including pendulum trails. |
+| Right, **SELECTED BODY** | The body you clicked, with its mass, bounce, friction, position, and velocity. |
+| Right, **JOINTS** | One slider per joint, from rigid to soft, shown in N/m. |
+| Right, **TELEMETRY** | Energy, momentum, contacts, and time per step. |
+| Bottom | Play or Pause, Step, Reset, and speeds from 0.1× to 2×. |
+
+With the mouse:
+- **Drag a body** to grab it and move it.
+- **Drag empty space** to orbit the camera.
+- **Scroll** to zoom.
+- **Click a body** to select it.
+
+What every number and slider means is explained in [docs/ENGINE.md](docs/ENGINE.md).
+
+![A grabbed sphere, marked with a white cross](docs/review/e3-review-grab.png)
+
+### Without a window
+
+The engine does not depend on the graphics. Some examples run in the terminal and print one JSON telemetry line per tick, to the screen or to a file with `--telemetry out.json`:
+
+```sh
+# Explicit Euler gains energy, semi-implicit Euler keeps it
 cargo run --release -p physics-core --example mass_spring -- --dt 0.1
 
-# Torre de cajas, péndulo, caja en una rampa, 1000 esferas
+# A box tower, a pendulum, a box on a ramp, 1000 spheres
 cargo run --release -p physics-core --example stack
 cargo run --release -p physics-core --example pendulum
 cargo run --release -p physics-core --example slide
 cargo run --release -p physics-core --example crowd
 ```
 
-### Modo laboratorio
+### Lab mode
 
-El sandbox acepta un script en RON. Cada línea dice en qué frame se ejecuta una acción:
+The sandbox takes a RON script. Each line says on which frame an action runs:
 
 ```ron
 [
@@ -85,70 +105,65 @@ cargo run --release -p sandbox -- --preset falling-spheres \
   --capture out/ --telemetry out/telemetry.json
 ```
 
-Los botones de la interfaz y los scripts usan exactamente el mismo camino de código. Lo que funciona en un script funciona con el mouse.
+The interface buttons, the mouse, and scripts all go through exactly the same code path. What works in a script works by hand.
 
-## Hoja de ruta
+## Roadmap
 
-El MVP se construye en cinco etapas, cada una verificada antes de pasar a la siguiente. El detalle está en [docs/PLAN.md](docs/PLAN.md).
+The MVP is built in five stages, each verified before the next one starts. The details are in [docs/PLAN.md](docs/PLAN.md).
 
-| Etapa | Qué trae | Estado |
+| Stage | What it brings | Status |
 |---|---|---|
-| **E0** | El workspace, cuerpos libres, integradores de Euler y paso de tiempo fijo. | Listo |
-| **E1** | El solver XPBD y los choques entre cuerpos rígidos. | Listo |
-| **E2** | La ventana: renderer, cámara, inspector, telemetría y debug draw. | Listo |
-| **E3** | Resortes, agarrar cuerpos con el mouse, los presets Chaos Theory y Newton's Cradle, y escenas en JSON para guardar y compartir. | En curso |
-| **E4** | Telas con choques en las dos direcciones, desgarro y el preset **Gravity Net**. | Próximo |
+| **E0** | The workspace, free bodies, Euler integrators, and a fixed time step. | Done |
+| **E1** | The XPBD solver and collisions between rigid bodies. | Done |
+| **E2** | The window: renderer, camera, inspector, telemetry, and debug draw. | Done |
+| **E3** | Springs, grabbing with the mouse, the Chaos Theory and Newton's Cradle presets, and JSON scene files. | Done |
+| **E4** | Cloth with two-way collisions, tearing, and the **Gravity Net** preset. | Next |
 
-Cuando termine E3 vas a poder:
-- Agarrar cualquier cuerpo y revolearlo.
-- Ver cómo dos péndulos dobles casi idénticos terminan haciendo cosas totalmente distintas.
-- Guardar tu experimento como un archivo JSON y pasárselo a otra persona.
+E4 brings cloth. A net sags deeper the heavier the object that falls on it, pushes back, and tears when the tension passes a threshold.
 
-Con E4 llegan las telas. Una red se hunde más cuanto más pesa lo que cae, empuja de vuelta y se rompe si la tensión pasa un umbral.
+### After the MVP
 
-### Después del MVP
+The ideas from [docs/SPEC.md](docs/SPEC.md) that come next:
 
-Las ideas de [docs/SPEC.md](docs/SPEC.md) que siguen:
+- **More presets.**
+  - The Wind Tunnel: a cloth in the wind.
+  - Structural Collapse: towers that fall down.
+  - Jelly World: soft objects that keep their volume.
+  - Orbital Mechanics: gravity between bodies.
+  - Probability Machine: a Galton board.
+  - Breaking Point: a bridge that breaks under load.
+- **Advanced interactions.** Soft bodies, cloth that collides with itself, and continuous collision detection for very fast objects.
+- **Eulerian physics.** Fluids on a grid, with vortices and viscosity, in the Vortex Laboratory preset.
+- **GPU and web.** Compute shaders for huge scenes and a browser version with WebAssembly and WebGPU.
 
-- **Más presets.**
-  - The Wind Tunnel: una tela al viento.
-  - Structural Collapse: torres que se derrumban.
-  - Jelly World: objetos blandos que conservan su volumen.
-  - Orbital Mechanics: gravedad entre cuerpos.
-  - Probability Machine: una máquina de Galton.
-  - Breaking Point: un puente que se rompe con carga.
-- **Interacciones avanzadas.** Cuerpos blandos, telas que chocan consigo mismas y detección continua de colisiones para objetos muy rápidos.
-- **Física euleriana.** Fluidos en grilla, con vórtices y viscosidad, en el preset Vortex Laboratory.
-- **GPU y web.** Compute shaders para escenas enormes y una versión en el navegador con WebAssembly y WebGPU.
-
-## Cómo está armado
+## How it is built
 
 ```mermaid
 flowchart LR
-    S[sandbox<br/>ventana, UI, scripts] --> R[renderer<br/>wgpu, cámara, shaders]
-    S --> P[presets<br/>escenas]
-    S --> C[physics-core<br/>el motor]
+    S[sandbox<br/>window, UI, scripts] --> R[renderer<br/>wgpu, camera, shaders]
+    S --> P[presets<br/>scenes]
+    S --> C[physics-core<br/>the engine]
     R --> C
     P --> C
 ```
 
-| Crate | Qué tiene |
+| Crate | What it holds |
 |---|---|
-| `physics-core` | El motor: mundo, cuerpos, integradores, colisiones, solver XPBD y telemetría. Solo depende de `glam` y `serde`. Nunca sabe que existe una ventana. |
-| `renderer` | Dibuja una foto del mundo por frame con wgpu. Nunca modifica la física. |
-| `presets` | Cada escena, armada solo con la API pública del motor. |
-| `sandbox` | La aplicación: ventana, interfaz, scripts, capturas y telemetría. |
+| `physics-core` | The engine: world, bodies, integrators, collisions, the XPBD solver, telemetry, and scene files. It depends only on `glam`, `serde`, and `serde_json`. It never knows a window exists. |
+| `renderer` | Draws one snapshot of the world per frame with wgpu. It never changes the physics. |
+| `presets` | Each scene, built only through the engine's public API. |
+| `sandbox` | The app: window, interface, scripts, screenshots, and telemetry. |
 
-## Cómo sabemos que funciona
+## How we know it works
 
-- **Tests contra soluciones analíticas.** Caída libre contra la fórmula exacta, energía de un resorte, conservación del momento angular, período de un péndulo. Se corren con `cargo test --workspace`.
-- **Determinismo.** La misma escena con las mismas entradas da los mismos bits, siempre.
-- **Lanes.** Cada etapa corre diez pruebas sobre el binario real, con capturas y telemetría, y cada una tiene una condición numérica de aprobación.
-- **Rendimiento medido.** Con 1000 esferas, un paso de física tarda 3.5 ms y el p95 de frame es 8.6 ms, contra un límite de 16.7 ms. Los números están en [docs/perf.md](docs/perf.md).
+- **Tests against analytic solutions.** Free fall against the exact formula, spring energy, angular momentum conservation, pendulum and spring periods, and save and reload giving the same world. Run them with `cargo test --workspace`.
+- **Determinism.** The same scene with the same inputs gives the same bits, every time.
+- **Lanes.** Each stage runs ten checks on the real binary, with screenshots and telemetry, and each one has a numeric pass condition.
+- **Measured performance.** With 1000 spheres, a physics step takes 3.5 ms and the p95 frame is 8.6 ms, against a 16.7 ms limit. Loading the largest scene file takes 0.9 ms. The numbers are in [docs/perf.md](docs/perf.md).
 
-## Documentos
+## Documents
 
-- [docs/ENGINE.md](docs/ENGINE.md) explica cómo funciona el motor y qué significa cada cosa de la interfaz.
-- [docs/SPEC.md](docs/SPEC.md) es la especificación original del proyecto.
-- [docs/PLAN.md](docs/PLAN.md) es el plan del MVP, etapa por etapa, con su evidencia.
-- [docs/perf.md](docs/perf.md) son las mediciones de rendimiento.
+- [docs/ENGINE.md](docs/ENGINE.md) explains how the engine works and what every part of the interface means.
+- [docs/SPEC.md](docs/SPEC.md) is the original project specification.
+- [docs/PLAN.md](docs/PLAN.md) is the MVP plan, stage by stage, with its evidence.
+- [docs/perf.md](docs/perf.md) holds the performance measurements.
