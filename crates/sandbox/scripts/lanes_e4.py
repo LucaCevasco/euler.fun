@@ -4,12 +4,12 @@ predicate from docs/PLAN.md.
 
 Usage: python3 crates/sandbox/scripts/lanes_e4.py [--out DIR] [--e3 REV]
 
-Artifacts land in DIR/<slug>, /tmp/swarm-e4/worker-1 by default. Lane 1
+Artifacts land in DIR/<slug>, /tmp/swarm-e4/worker-2 by default. Lane 1
 runs E3's Chaos Theory and Newton's Cradle lanes through the sandbox of
 REV, the E3 head by default, in a temporary detached worktree that is
 removed afterwards. Every other lane loads assets/scenes/gravity-net.json
-or a variant of it written to DIR. The summary is printed and written to
-DIR/summary.json.
+or a variant of it written to DIR. Lane 11 saves and reloads Gravity Net
+mid-sag. The summary is printed and written to DIR/summary.json.
 """
 
 import argparse
@@ -26,7 +26,8 @@ from lanes_e3 import SCENES, SCRIPTS, e2_sandbox, sandbox, speed
 G = 9.81
 TIMESTEP = 1.0 / 120.0
 CLOTH_PLANE = 2.0
-TEAR_THRESHOLD = 300.0
+TEAR_THRESHOLD = 400.0
+RADIUS = 0.5
 
 
 def numeric(path):
@@ -67,10 +68,35 @@ def body(scene, shape):
     return next(e for e in scene["entities"] if e["type"] == "rigidBody" and e["shape"] == shape)
 
 
+def pinned(cloth):
+    """Grid coordinates of the cloth's pins, as `ClothBuilder` reads them."""
+    nx, nz = cloth["resolution"]
+    pins = cloth["pins"]
+    if pins == "corners":
+        return {(0, 0), (nx - 1, 0), (0, nz - 1), (nx - 1, nz - 1)}
+    if "grid" in pins:
+        return set(map(tuple, pins["grid"]))
+    every = pins["edges"]["every"]
+    along = lambda n: [i for i in range(n) if i % every == 0 or i == n - 1]
+    return {p for i in along(nx) for p in ((i, 0), (i, nz - 1))} | {p for i in along(nz) for p in ((0, i), (nx - 1, i))}
+
+
 def free_mass(cloth):
     nx, nz = cloth["resolution"]
-    pinned = 4 if cloth["pins"] == "corners" else len(cloth["pins"]["grid"])
-    return cloth["mass"] * (1 - pinned / (nx * nz))
+    return cloth["mass"] * (1 - len(pinned(cloth)) / (nx * nz))
+
+
+def flat(cloth, i):
+    """Particle i's x and z on the cloth's flat grid."""
+    nx, nz = cloth["resolution"]
+    (sx, sz), (cx, _, cz) = cloth["size"], cloth["position"]
+    return cx - sx / 2 + sx * (i % nx) / (nx - 1), cz - sz / 2 + sz * (i // nx) / (nz - 1)
+
+
+def over_sphere(snap):
+    """Heights of the particles within the sphere's radius of its centre in x and z."""
+    c = snap["bodies"][1]["position"]
+    return [p[1] for p in snap["particles"] if math.hypot(p[0] - c[0], p[2] - c[2]) < RADIUS]
 
 
 def quaternion(axis, degrees):
@@ -81,7 +107,7 @@ def quaternion(axis, degrees):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default="/tmp/swarm-e4/worker-1", type=Path)
+    parser.add_argument("--out", default="/tmp/swarm-e4/worker-2", type=Path)
     parser.add_argument("--e3", default="b4d0b88")
     args = parser.parse_args()
     out = args.out
@@ -166,32 +192,72 @@ def main():
     shutil.copy(out / "sag-16/sag.png", out / "sag-16/sag-16kg.png")
     record(4, "sag", sags[0] < sags[1] < sags[2], "; ".join(parts), "sag depth rises with mass", artifacts, covered)
 
-    def stiff(scene):
-        cloth_of(scene)["material"]["stretchCompliance"] = 0.0
-    path = variant(out, "rebound", stiff)
-    lane, telemetry, covered = sandbox(out, "rebound", "--scene", path, "--trace")
-    lines = traced(telemetry)
-    first = next(l for l in lines if l["contacts"] > 0)
-    rebound = next((l for l in lines if l["tick"] > first["tick"] and l["bodies"][1]["linear_velocity"][1] > 0), None)
-    lowest = min(lines, key=lambda l: l["bodies"][1]["position"][1])
-    record(5, "rebound", rebound is not None,
-           f"stretch compliance 0; first contact at tick {first['tick']} at {first['bodies'][1]['linear_velocity'][1]:.3f} m/s; "
-           + (f"vertical velocity turned positive at tick {rebound['tick']} ({rebound['bodies'][1]['linear_velocity'][1]:+.4f} m/s), after the low point {lowest['bodies'][1]['position'][1]:.3f} m at tick {lowest['tick']}" if rebound else "never turned positive"),
-           "sphere's vertical velocity turns positive after first contact", [lane / "rebound.png", path, telemetry], covered)
+    nets, parts, artifacts, covered = {}, [], [], 0
+    for name, compliance in (("stiff", 0.0), ("soft", 1e-3)):
+        def soften(scene, compliance=compliance):
+            material = cloth_of(scene)["material"]
+            material["stretchCompliance"] = compliance
+            material["shearCompliance"] = max(compliance, material["shearCompliance"])
+        path = variant(out, f"rebound-{name}", soften)
+        lane, telemetry, lane_covered = sandbox(out, f"rebound-{name}", "--scene", path, "--trace", script=SCRIPTS / "rebound.ron")
+        material = cloth_of(json.loads(path.read_text()))["material"]
+        lines = traced(telemetry)
+        first = next(l for l in lines if l["contacts"] > 0)
+        after = [l for l in lines if l["tick"] > first["tick"]]
+        turned = next((l for l in after if l["bodies"][1]["linear_velocity"][1] > 0), None)
+        lowest = min(after, key=lambda l: l["bodies"][1]["position"][1])
+        net = nets[name] = dict(
+            turned=turned, low=lowest["bodies"][1]["position"][1],
+            speed=max(l["bodies"][1]["linear_velocity"][1] for l in after))
+        parts.append(f"{name} (stretch {material['stretchCompliance']:g}, shear {material['shearCompliance']:g} m/N): first contact at tick {first['tick']} at {first['bodies'][1]['linear_velocity'][1]:.3f} m/s, "
+                     f"low point {net['low']:.3f} m at tick {lowest['tick']}, "
+                     + (f"vertical velocity positive from tick {turned['tick']}, rebound speed {net['speed']:.3f} m/s" if turned else "never turned positive"))
+        covered += lane_covered
+        artifacts += [lane / "rebound.png", path, telemetry]
+    stiff, soft = nets["stiff"], nets["soft"]
+    shutil.copy(out / "rebound-soft/rebound.png", out / "rebound-soft/rebound-soft.png")
+    record(5, "rebound", stiff["turned"] and soft["turned"] and soft["low"] > RADIUS + 0.05 and soft["low"] < stiff["low"],
+           "; ".join(parts) + f"; the soft net dips {stiff['low'] - soft['low']:.3f} m deeper; rebound speeds recorded only",
+           "both spheres' vertical velocity turns positive after first contact, and the soft net dips deeper without the sphere reaching the floor", artifacts, covered)
 
-    def tearing(scene):
-        scene["entities"][1]["mass"] = 200.0
-        cloth_of(scene)["material"]["tearThreshold"] = TEAR_THRESHOLD
-    path = variant(out, "tear", tearing)
-    lane, telemetry, covered = sandbox(out, "tear", "--scene", path, "--trace")
+    def tearing(mass):
+        def change(scene):
+            scene["entities"][1]["mass"] = float(mass)
+            cloth_of(scene)["material"]["tearThreshold"] = TEAR_THRESHOLD
+        return change
+    path = variant(out, "tear", tearing(200))
+    lane, telemetry, covered = sandbox(out, "tear", "--scene", path, "--trace", cwd=out / "tear")
     lines = traced(telemetry)
     end = lines[-1]
     first_tear = next((l for l in lines if l["cloth"]["torn"] > 0), None)
-    top = end["bodies"][1]["position"][1] + 0.5
-    record(6, "tear", end["cloth"]["torn"] > 0 and top < CLOTH_PLANE,
-           f"200 kg at a {TEAR_THRESHOLD:.0f} N threshold: {end['cloth']['torn']} links torn, the first at tick {first_tear['tick'] if first_tear else None}; "
-           f"at tick {end['tick']} the sphere's top is at {top:.3f} m, below the cloth plane at {CLOTH_PLANE} m; pin force {end['cloth']['pin_force'][1]:.1f} N",
-           "constraints break and the sphere ends below the cloth plane", [lane / "tear.png", path, telemetry], covered)
+    cloth = cloth_of(json.loads((lane / "torn.json").read_text()))
+    torn = cloth.get("state", {}).get("torn", [])
+    nx = cloth["resolution"][0]
+    pins = {z * nx + x for x, z in pinned(cloth)}
+    drop = (first_tear or end)["bodies"][1]["position"]
+    farthest = max((math.dist([(u + v) / 2 for u, v in zip(flat(cloth, a), flat(cloth, b))], (drop[0], drop[2])) for a, b in torn), default=math.inf)
+    at_pins = sum(1 for ends in torn if pins & set(ends))
+    final = snapshot(lane, "tear")
+    top = final["bodies"][1]["position"][1] + RADIUS
+    over = over_sphere(final)
+    weakest = end["cloth"]["weakest_pin"]
+    artifacts = [lane / "tear.png", lane / "torn.json", path, telemetry]
+    light = []
+    for mass in (4, 16):
+        light_path = variant(out, f"tear-{mass}", tearing(mass))
+        light_lane, light_telemetry, light_covered = sandbox(out, f"tear-{mass}", "--scene", light_path, script=SCRIPTS / "gravity-net.ron")
+        last = numeric(light_telemetry)[-1]
+        light.append((mass, last["cloth"]["torn"], last["tick"]))
+        covered += light_covered
+        artifacts += [light_lane / "gravity-net.png", light_telemetry]
+    record(6, "tear", torn and len(torn) == end["cloth"]["torn"] and farthest < 1.0 and at_pins == 0 and top < min(over, default=CLOTH_PLANE) and top < CLOTH_PLANE
+           and weakest > 0.01 and all(n == 0 for _, n, _ in light),
+           f"200 kg at a {TEAR_THRESHOLD:.0f} N threshold: {len(torn)} links torn, the first at tick {first_tear['tick'] if first_tear else None}, the farthest {farthest:.3f} m from the sphere in x and z, {at_pins} at a pin; "
+           f"at tick {final['tick']} the sphere's top is at {top:.3f} m, under the lowest of the {len(over)} particles over it at {min(over, default=math.nan):.3f} m; "
+           f"weakest pin {weakest:.3f} N, pin force {end['cloth']['pin_force'][1]:.1f} N; "
+           + "; ".join(f"{mass} kg: {n} torn by tick {tick}" for mass, n, tick in light),
+           "links tear only within 1 m of the sphere and none at a pin, the sphere ends under the cloth through the hole, every pin holds over 0.01 N, and 4 and 16 kg tear nothing",
+           artifacts, covered)
 
     def one_way(scene):
         cloth_of(scene)["material"]["coupling"] = "oneWay"
@@ -254,6 +320,21 @@ def main():
     record(10, "cloth-80", p95 < 16.7,
            f"{len(times)} frames, frame time p95 {p95:.2f} ms, max {times[-1]:.2f} ms; tick mean {sum(ticks) / len(ticks):.3f} ms",
            "p95 frame time under 16.7 ms", [lane / "cloth-80.png", path, telemetry], covered)
+
+    lane, telemetry, covered = sandbox(out, "save-reload", "--preset", "gravity-net", "--trace", cwd=out / "save-reload")
+    before, reloaded, after = (snapshot(lane, name) for name in ("before", "reloaded", "after"))
+    lines = traced(telemetry)
+    restart = next(i for i in range(1, len(lines)) if lines[i]["tick"] < lines[i - 1]["tick"])
+    resumed = lines[restart:]
+    saved = cloth_of(json.loads((lane / "saved.json").read_text()))
+    sphere = after["bodies"][1]
+    nearest = min(math.dist(p, sphere["position"]) for p in after["particles"])
+    over = over_sphere(after)
+    low = min(l["bodies"][1]["position"][1] for l in resumed)
+    record(11, "save-reload", before["world_hash"] == reloaded["world_hash"] and "state" in saved and over and max(over) < sphere["position"][1] and nearest > RADIUS,
+           f"saved at tick {before['tick']} with the sphere at {before['bodies'][1]['position'][1]:.3f} m; world hash {before['world_hash']} before and {reloaded['world_hash']} after the reload; "
+           f"over {len(resumed)} ticks after it the sphere stayed at or above {low:.3f} m and ended at {sphere['position'][1]:.3f} m, above all {len(over)} particles under it, nearest particle {nearest - RADIUS:+.4f} m outside it",
+           "the reload keeps the world hash and the sphere stays above the cloth", [lane / "before.png", lane / "after.png", lane / "saved.json", telemetry], covered)
 
     width = max(len(r["name"]) for r in results)
     for r in results:
