@@ -76,8 +76,9 @@ pub struct ClothMaterial {
     pub coupling: Coupling,
 }
 
-/// Measured on Gravity Net's 10 kg, 40 by 40 cloth. At this damping a 1,
-/// 4, or 16 kg sphere dropped from 3 m above it settles within 8 s.
+/// Measured on Gravity Net's 10 kg, 40 by 40 cloth. At this damping a 1 or
+/// 4 kg sphere dropped from 3 m above it settles within 8 s, and a 16 kg
+/// one within 12 s.
 impl Default for ClothMaterial {
     fn default() -> Self {
         Self {
