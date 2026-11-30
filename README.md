@@ -164,6 +164,6 @@ flowchart LR
 ## Documents
 
 - [docs/ENGINE.md](docs/ENGINE.md) explains how the engine works and what every part of the interface means.
-- [docs/SPEC.md](docs/SPEC.md) is the original project specification, in Spanish.
+- [docs/SPEC.md](docs/SPEC.md) is the original project specification.
 - [docs/PLAN.md](docs/PLAN.md) is the MVP plan, stage by stage, with its evidence.
 - [docs/perf.md](docs/perf.md) holds the performance measurements.
