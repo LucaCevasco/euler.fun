@@ -381,21 +381,19 @@ RigidBodyBuilder::sphere(RADIUS)
 
 ## 7. Gravity Net: cloth, sag, and tearing
 
-> Gravity Net arrives with E4. This section covers the model that E4 implements. The measured values get filled in when E4 lands.
-
-**What you will see.** A cloth hangs from its four corners. A 4 kg sphere falls on it. The cloth stretches into a dip, pushes the sphere back up, and the sphere settles into the dip. A 200 kg sphere tears straight through.
+**What you see.** A cloth hangs from its edges, 2 m above the floor. A 4 kg sphere falls from 5 m and hits it at 7.5 m/s. The cloth stretches into a dip, throws the sphere back up, and the sphere settles in the dip. Turn on Tearing and give the sphere 200 kg, and it tears a hole in the middle and drops through, while the rest of the net stays hung.
 
 ### The math
 
-**A cloth is particles and rules.** A grid of $n \times n$ particles, each with a small mass, is joined by distance rules of three kinds:
+**A cloth is particles and rules.** Gravity Net is a grid of $40 \times 40$ particles spread over 6 m, so neighbors sit 0.154 m apart. Each particle weighs 6.25 g, for 10 kg of cloth. Particles are joined by distance rules of three kinds:
 
-| Rule | Joins | Resists |
-|---|---|---|
-| Structural | each particle and its neighbors left, right, up, and down | stretching |
-| Shear | diagonal neighbors | skewing into a diamond |
-| Bending | particles two apart | folding |
+| Rule | Joins | Resists | Default compliance |
+|---|---|---|---|
+| Structural | each particle and its neighbors left, right, up, and down | stretching | 0, rigid |
+| Shear | diagonal neighbors | skewing into a diamond | $10^{-4}$ m/N |
+| Bending | particles two apart | folding | $10^{-2}$ m/N |
 
-Each kind has its own compliance $\alpha$. A low stretch compliance gives a stiff, trampoline-like net. A high bending compliance gives a cloth that folds like silk. Corner particles get infinite mass ($1/m = 0$), so they never move. Those are the pins.
+Pinned particles get infinite mass ($1/m = 0$), so they never move. Gravity Net pins every third particle along each edge, 52 pins in all.
 
 **Why heavier spheres sag deeper.** Picture one thread under tension $T$, holding a weight $W = mg$ at its middle, bent down by an angle $\theta$ on each side. Balancing the vertical forces:
 
@@ -403,9 +401,17 @@ $$
 2 T \sin\theta = m g
 $$
 
-The thread is elastic, so $T$ grows only as the thread stretches, and stretching needs a deeper dip. A heavier sphere needs more tension, which needs more stretch, which means a deeper sag. A real cloth spreads the load over many threads, but the trend is the same. E4 checks that the sag grows strictly for 1, 4, and 16 kg.
+The thread is elastic, so $T$ grows only as the thread stretches, and stretching needs a deeper dip. A heavier sphere needs more tension, which needs more stretch, which means a deeper sag. A real cloth spreads the load over many threads, but the trend is the same:
 
-**Why it bounces.** Stretching stores elastic energy, $\tfrac12 k x^2$ for each thread, just like the springs in section 4. When the sphere stops, the cloth gives that energy back and pushes it up. A stiffer cloth stores the same energy in less stretch, and throws harder.
+| Sphere | Lowest particle below the cloth plane, at rest |
+|---|---|
+| 1 kg | 0.257 m |
+| 4 kg | 0.355 m |
+| 16 kg | 0.473 m |
+
+**Why it bounces.** Stretching stores elastic energy, $\tfrac12 k x^2$ for each thread, just like the springs in section 4. When the sphere stops, the cloth gives that energy back and pushes it up. The sphere itself has restitution 0, so every bit of the rebound comes from the cloth.
+
+Stiffness changes the shape more than the throw. The stiff net throws the sphere back at 3.72 m/s and the soft one at 3.51 m/s, almost the same. The soft net, with stretch and shear compliance $10^{-3}$ m/N, dips 0.41 m deeper on the way.
 
 **Two-way coupling.** The sphere and the cloth particles meet through ordinary contact rules, with the generalized inverse mass $w$ of section 1.2 on both sides. Whatever momentum the sphere loses goes into the cloth, and through the cloth into the fixed pins:
 
@@ -413,32 +419,82 @@ $$
 -\Delta p_{\text{sphere}} = \Delta p_{\text{cloth}} + J_{\text{pins}}
 $$
 
-Here $J_{\text{pins}}$ is the impulse the cloth pushes into its fixed corners during the impact.
+Here $J_{\text{pins}}$ is the impulse the cloth pushes into its pins. A test measures it during an impact. The sphere lost 17.331 N·s, the cloth gained 14.450 N·s, and the pins took 2.881 N·s, which balances to 0.08 percent.
 
-Since $w$ includes rotation, a box that lands off-center on the cloth also gets turned. In **one-way** mode, the sphere's side of the contact is given $w = 0$. The cloth still deforms, but the sphere falls as if nothing were there, which is a good way to see what coupling adds.
+Since $w$ includes rotation, a box that lands off-center on the cloth also gets turned, and it comes to rest at under 0.01 rad/s. In **one-way** mode, the sphere's side of the contact gets $w = 0$. The cloth still deforms by 2 m, but the sphere follows free fall to within $1.5 \times 10^{-6}$ m/s per tick, as if nothing were there.
 
-**Tearing.** Section 1.2 showed that every rule already knows its force, $F = \lambda / h^2$. Tearing needs no new physics. A structural thread is cut when its force passes a threshold:
+**Tearing.** Section 1.2 showed that every rule already knows its force, $F = \lambda / h^2$. Tearing needs no new physics. A link is cut when its force passes a threshold:
 
 $$
-\frac{\lambda}{h^2} > F_{\text{tear}}
+\frac{\lambda}{h^2} > F_{\text{tear}} = 400\ \text{N}
 $$
 
-Thread forces scale with the weight they carry, so a 200 kg sphere loads each thread about fifty times harder than a 4 kg one. Put the threshold between the two, and the same net goes from trampoline to torn.
+| Sphere | Peak link force | With tearing on |
+|---|---|---|
+| 4 kg | 76 N | nothing tears |
+| 16 kg | 181 N | nothing tears |
+| 200 kg | 732 N untorn | 63 links tear within 0.39 m of the sphere |
+
+The threshold sits 2.2 times over the 16 kg peak, so light drops never tear. Every threshold from 350 to 600 N tears the 200 kg drop through the middle.
+
+### Why the pins are on the edges and not the corners
+
+The spec hung the net from its four corners. It looked natural, and it failed in an instructive way. At 200 kg the corners tore first and the whole net fell flat with the sphere sitting on top.
+
+Follow the load. The sphere's weight has to reach the pins through the cloth. With four corner pins, all of it funnels into the two or three links touching each corner. Untorn, those links peaked at 652 N, against 219 N for the links right under the sphere. The weakest point of a corner-hung net is its corners, so that is where it breaks. A real hammock fails at its ropes for the same reason.
+
+Pin the edges instead, and the same weight spreads over 52 pins, while under the sphere it is still carried by the ring of about 20 links that touch it. Now the links under the sphere carry the most, which is why a trampoline tears in the middle.
+
+Pinning *every* edge particle has a catch. A pin whose neighbors are all pins has nothing to hold up, and 12 pins carried almost no load. Every third particle leaves each pin a free neighbor, so all 52 do work, and the weakest one still carries 0.12 N after the net is torn.
+
+We also tried the alternatives the solver offers:
+- **More substeps and iterations with corner pins.** The net still tore at the corners, at 2 to 4 times the cost.
+- **Making the sphere act heavier in the solver.** This breaks momentum, and either still tore the corners or stopped tearing altogether.
+- **Tearing by stretch instead of force.** With corner pins, a 16 kg drop already stretches the corner links as much as 200 kg stretches the middle, so no threshold separates them.
+
+The geometry was the problem, so the fix is in the geometry.
 
 ### The code
 
-The cloth uses the same solver as everything else. A cloth particle is one more kind of body that a rule can point at:
+The cloth uses the same solver as everything else. A cloth particle is one more kind of body a rule can point at:
 
 ```rust
-// The E4 shape of the body reference, per docs/PLAN.md
+// crates/physics-core/src/solver/constraint.rs
 pub enum BodyRef {
     Rigid(BodyId),
     Static,
-    Particle(u32),   // a cloth particle in World::particles
+    Particle(ParticleId),
 }
 ```
 
 That single line is why two-way coupling comes for free. A contact between a `Particle` and a `Rigid` body goes through the same `correct_position` shown in section 1.2.
+
+The pins are a small enum on the cloth builder:
+
+```rust
+// crates/physics-core/src/cloth.rs
+pub enum Pins {
+    Corners,
+    /// Every `every`-th particle along each edge, counted from the first
+    /// corner, and the last one, like the springs round a trampoline.
+    Edges { every: u32 },
+    Grid(Vec<[u32; 2]>),
+}
+```
+
+Tearing reads the multiplier each link already has. XPBD stores tension as a negative $\lambda$, so the limit is $-F_{\text{tear}} h^2$:
+
+```rust
+// crates/physics-core/src/cloth.rs, simplified
+let limit = -threshold * h * h;
+links.retain(|link| {
+    let keep = link.lambda() >= limit && !across_a_torn_stretch_link;
+    if !keep { torn.push(particle_ends(link)); }
+    keep
+});
+```
+
+A torn stretch link also cuts the bending links across it. Bending links are soft enough to stretch a long way without tearing, and without the cut they held a torn net together at 160 N.
 
 ## 8. Symbols
 
