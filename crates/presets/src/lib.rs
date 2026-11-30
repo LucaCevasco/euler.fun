@@ -1,22 +1,39 @@
+pub mod chaos_theory;
 #[path = "../../physics-core/examples/common/crowd_scene.rs"]
 pub mod crowd;
 pub mod falling_spheres;
+pub mod newtons_cradle;
+pub mod springs;
 
-use physics_core::{World, WorldConfig};
+use physics_core::{Scene, World, WorldConfig};
 
+/// A named scene. The sandbox builds presets and scene files through the
+/// same `Scene::build`, and `assets/scenes/<name>.json` holds each one.
 pub struct Preset {
     pub name: &'static str,
-    pub build: fn() -> World,
+    pub scene: fn() -> Scene,
 }
 
 pub const PRESETS: &[Preset] = &[
     Preset {
         name: "falling-spheres",
-        build: falling_spheres::build,
+        scene: falling_spheres::scene,
     },
     Preset {
         name: "crowd",
-        build: build_crowd,
+        scene: crowd_scene,
+    },
+    Preset {
+        name: "chaos-theory",
+        scene: chaos_theory::scene,
+    },
+    Preset {
+        name: "newtons-cradle",
+        scene: newtons_cradle::scene,
+    },
+    Preset {
+        name: "springs",
+        scene: springs::scene,
     },
 ];
 
@@ -25,8 +42,8 @@ pub fn find(name: &str) -> Option<&'static Preset> {
 }
 
 /// The scene of the `crowd` example and the `crowd_1000` bench.
-fn build_crowd() -> World {
+fn crowd_scene() -> Scene {
     let mut world = World::new(WorldConfig::default());
     crowd::spawn_crowd(&mut world);
-    world
+    Scene::from_world("Crowd", &world)
 }

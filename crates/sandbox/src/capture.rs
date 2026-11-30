@@ -3,6 +3,7 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use physics_core::Snapshot;
+use serde::Serialize;
 
 #[derive(Clone)]
 pub struct Image {
@@ -71,7 +72,22 @@ pub fn read(
     })
 }
 
-pub fn write(image: &Image, snapshot: &Snapshot, dir: &Path, name: &str) -> Result<(), String> {
+/// The snapshot with the world's `state_hash`, so two captures can be
+/// checked for the same full state.
+#[derive(Serialize)]
+struct State<'a> {
+    world_hash: u64,
+    #[serde(flatten)]
+    snapshot: &'a Snapshot,
+}
+
+pub fn write(
+    image: &Image,
+    snapshot: &Snapshot,
+    world_hash: u64,
+    dir: &Path,
+    name: &str,
+) -> Result<(), String> {
     let png_path = dir.join(format!("{name}.png"));
     let file = File::create(&png_path).map_err(|e| format!("{}: {e}", png_path.display()))?;
     let mut encoder = png::Encoder::new(BufWriter::new(file), image.width, image.height);
@@ -85,6 +101,12 @@ pub fn write(image: &Image, snapshot: &Snapshot, dir: &Path, name: &str) -> Resu
 
     let json_path = dir.join(format!("{name}.snapshot.json"));
     let file = File::create(&json_path).map_err(|e| format!("{}: {e}", json_path.display()))?;
-    serde_json::to_writer(BufWriter::new(file), snapshot)
-        .map_err(|e| format!("{}: {e}", json_path.display()))
+    serde_json::to_writer(
+        BufWriter::new(file),
+        &State {
+            world_hash,
+            snapshot,
+        },
+    )
+    .map_err(|e| format!("{}: {e}", json_path.display()))
 }

@@ -1,11 +1,11 @@
 use physics_core::Collider;
-use presets::falling_spheres::{RADIUS, build};
+use presets::falling_spheres::{RADIUS, scene};
 
 /// The sandbox captures this preset at frame 240, which is 2 s on a 120 Hz
 /// display, and expects every sphere at rest on the floor by then.
 #[test]
 fn every_sphere_rests_on_the_floor_within_two_seconds() {
-    let mut world = build();
+    let mut world = scene().build().unwrap();
     let spheres: Vec<usize> = (0..world.bodies.len())
         .filter(|&i| matches!(world.bodies[i].collider, Collider::Sphere { .. }))
         .collect();

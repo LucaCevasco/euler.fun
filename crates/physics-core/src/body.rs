@@ -1,9 +1,11 @@
 use glam::{Quat, Vec3};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum BodyType {
     Static,
+    #[default]
     Dynamic,
     Kinematic,
 }
@@ -28,7 +30,8 @@ impl Collider {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PhysicsMaterial {
     pub restitution: f32,
     pub static_friction: f32,
@@ -76,6 +79,15 @@ impl RigidBody {
             recip_or_zero(inv.y),
             recip_or_zero(inv.z),
         )
+    }
+
+    /// Sets a dynamic body's mass and rebuilds its inertia from the collider,
+    /// as the builder does, so the body matches one built at this mass.
+    pub fn set_mass(&mut self, mass: f32) {
+        if self.body_type == BodyType::Dynamic {
+            self.inverse_mass = 1.0 / mass;
+            self.inverse_inertia_local = self.collider.principal_inertia(mass).recip();
+        }
     }
 
     /// World-frame angular momentum about the body's center of mass.

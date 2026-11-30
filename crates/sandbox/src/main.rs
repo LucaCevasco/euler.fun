@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use physics_core::Telemetry;
-use sandbox::app::{App, TickRecord, UiCommand};
+use physics_core::{BodyState, Telemetry, Vec3};
+use sandbox::app::{App, LoadRecord, TickRecord, UiCommand};
 use sandbox::script::Script;
 use serde::Serialize;
 use winit::application::ApplicationHandler;
@@ -19,7 +19,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId, WindowLevel};
 
-const USAGE: &str = "usage: sandbox [--preset <name>] [--script <file.ron>] [--capture <dir>] [--telemetry <out.json>]";
+const USAGE: &str = "usage: sandbox [--preset <name> | --scene <file.json>] [--script <file.ron>] [--capture <dir>] [--telemetry <out.json>] [--trace]";
 /// A script that has not quit this many frames after its last command has
 /// hung, and the run fails rather than waiting forever.
 const SCRIPT_GRACE_FRAMES: u64 = 600;
@@ -28,7 +28,10 @@ const WINDOW_TIMEOUT: Duration = Duration::from_secs(10);
 const SCRIPTED_ORIGIN: (f64, f64) = (40.0, 40.0);
 
 struct Args {
-    preset: String,
+    preset: Option<String>,
+    scene: Option<String>,
+    /// Adds every body's state to each tick line of the telemetry.
+    trace: bool,
     script: Option<PathBuf>,
     capture: Option<PathBuf>,
     telemetry: Option<PathBuf>,
@@ -36,7 +39,9 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
-        preset: "falling-spheres".to_owned(),
+        preset: None,
+        scene: None,
+        trace: false,
         script: None,
         capture: None,
         telemetry: None,
@@ -45,7 +50,9 @@ fn parse_args() -> Result<Args, String> {
     while let Some(flag) = iter.next() {
         let mut value = || iter.next().ok_or(format!("{flag} needs a value"));
         match flag.as_str() {
-            "--preset" => args.preset = value()?,
+            "--preset" => args.preset = Some(value()?),
+            "--scene" => args.scene = Some(value()?),
+            "--trace" => args.trace = true,
             "--script" => args.script = Some(value()?.into()),
             "--capture" => args.capture = Some(value()?.into()),
             "--telemetry" => args.telemetry = Some(value()?.into()),
@@ -67,10 +74,20 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let args = parse_args().map_err(|e| format!("{e}\n{USAGE}"))?;
-    let preset = presets::find(&args.preset).ok_or_else(|| {
-        let names: Vec<_> = presets::PRESETS.iter().map(|p| p.name).collect();
-        format!("no preset {}, try one of {}", args.preset, names.join(", "))
-    })?;
+    let load = match (args.preset, args.scene) {
+        (Some(_), Some(_)) => {
+            return Err(format!("--preset and --scene exclude each other\n{USAGE}"));
+        }
+        (None, Some(path)) => UiCommand::LoadScene(path),
+        (preset, None) => {
+            let name = preset.unwrap_or_else(|| "falling-spheres".to_owned());
+            if presets::find(&name).is_none() {
+                let names: Vec<_> = presets::PRESETS.iter().map(|p| p.name).collect();
+                return Err(format!("no preset {name}, try one of {}", names.join(", ")));
+            }
+            UiCommand::LoadPreset(name)
+        }
+    };
     let script = args.script.as_deref().map(Script::load).transpose()?;
     if let Some(dir) = &args.capture {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -86,13 +103,16 @@ fn run() -> Result<(), String> {
         .transpose()?;
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let now = Instant::now();
+    let mut app = App::new(load);
+    app.trace = args.trace;
     let mut shell = Shell {
-        app: App::new(preset),
+        app,
         script,
         pending: Vec::new(),
         capture_dir: args.capture,
         telemetry,
-        stats: inspector::Stats::default(),
+        inspector: inspector::Inspector::default(),
+        aspect: 1.0,
         gpu: None,
         frame: 0,
         start: now,
@@ -249,7 +269,9 @@ struct Shell {
     pending: Vec<UiCommand>,
     capture_dir: Option<PathBuf>,
     telemetry: Option<BufWriter<File>>,
-    stats: inspector::Stats,
+    inspector: inspector::Inspector,
+    /// Width over height of the viewport in the last frame's layout.
+    aspect: f32,
     gpu: Option<Gpu>,
     frame: u64,
     start: Instant,
@@ -264,17 +286,28 @@ struct Shell {
 
 /// One tick: physics telemetry first, so its bytes match a headless run.
 #[derive(Serialize)]
-struct TickLine {
+struct TickLine<'a> {
     #[serde(flatten)]
     telemetry: Telemetry,
     contacts: usize,
     pairs: usize,
     frame: u64,
     wall_time: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grab: Option<[Vec3; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bodies: Option<&'a [BodyState]>,
+}
+
+/// A scene load or reset, nested so that tick filters skip it.
+#[derive(Serialize)]
+struct LoadLine<'a> {
+    load: &'a LoadRecord,
+    frame: u64,
 }
 
 #[derive(Serialize)]
-struct FrameLine {
+struct FrameLine<'a> {
     frame: u64,
     wall_time: f64,
     /// Wall time since the previous frame started.
@@ -287,6 +320,8 @@ struct FrameLine {
     captures: usize,
     /// False when the window was covered and got no drawable.
     presented: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'a str>,
 }
 
 impl ApplicationHandler for Shell {
@@ -358,16 +393,20 @@ impl Shell {
             self.pending.clear();
         }
         let scripted = self.script.iter().flat_map(|script| script.due(self.frame));
+        self.app.aspect = self.aspect;
         self.app
             .frame(scripted.chain(self.pending.drain(..)), frame_dt);
-        self.stats.update(frame_dt, &self.app.ticks);
+        self.inspector.update(frame_dt, &self.app.ticks);
 
         let gpu = self.gpu.as_mut().expect("redraw before the window exists");
         let input = gpu.egui.take_egui_input(&gpu.window);
         let mut viewport = egui::Rect::NOTHING;
         let output = gpu.egui.egui_ctx().run_ui(input, |ui| {
-            viewport = inspector::show(ui, &self.app, &self.stats, &mut self.pending);
+            viewport = inspector::show(ui, &self.app, &mut self.inspector, &mut self.pending);
         });
+        if viewport.width() > 0.0 && viewport.height() > 0.0 {
+            self.aspect = viewport.width() / viewport.height();
+        }
         gpu.egui
             .handle_platform_output(&gpu.window, output.platform_output);
         let pixels_per_point = output.pixels_per_point;
@@ -387,6 +426,7 @@ impl Shell {
                 previous: &self.app.previous,
                 current: &self.app.current,
                 alpha: self.app.alpha(),
+                trails: &self.app.trails,
                 camera: &self.app.camera,
                 debug: self.app.debug,
                 selected: self.app.selected,
@@ -450,11 +490,12 @@ impl Shell {
                 .as_deref()
                 .ok_or("the script captures but --capture is not set")?;
             let image = capture::read(&gpu.device, &gpu.queue, target)?;
+            let world_hash = self.app.world.state_hash();
             for name in self.app.captures.drain(..) {
                 let (image, snapshot, dir) =
                     (image.clone(), self.app.current.clone(), dir.to_owned());
                 self.writers.push(std::thread::spawn(move || {
-                    capture::write(&image, &snapshot, &dir, &name)
+                    capture::write(&image, &snapshot, world_hash, &dir, &name)
                 }));
             }
         }
@@ -489,7 +530,17 @@ impl Shell {
         let wall_time = (frame_start - self.start).as_secs_f64();
         self.frame_times.push(frame_dt * 1000.0);
         let ticks: Vec<TickRecord> = std::mem::take(&mut self.app.ticks);
+        let loads: Vec<LoadRecord> = self.app.loads.drain(..).collect();
         if let Some(out) = self.telemetry.as_mut() {
+            for load in &loads {
+                write_line(
+                    out,
+                    &LoadLine {
+                        load,
+                        frame: self.frame,
+                    },
+                )?;
+            }
             for record in &ticks {
                 write_line(
                     out,
@@ -499,6 +550,8 @@ impl Shell {
                         pairs: record.pairs,
                         frame: self.frame,
                         wall_time,
+                        grab: record.grab,
+                        bodies: record.bodies.as_deref(),
                     },
                 )?;
             }
@@ -514,6 +567,7 @@ impl Shell {
                     paused: self.app.paused,
                     captures,
                     presented,
+                    error: self.app.error.as_deref(),
                 },
             )?;
         }

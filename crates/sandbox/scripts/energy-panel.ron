@@ -1,0 +1,8 @@
+[
+    (0, Zoom(0.6)),
+    (0, Orbit(yaw: -25.0, pitch: -14.0)),
+    (600, Capture("energy-panel")),
+    (700, Pause),
+    (790, Capture("paused")),
+    (800, Quit),
+]

@@ -136,6 +136,30 @@ impl Constraint {
         }
     }
 
+    /// The world points of a joint's two anchors, or `None` for a contact.
+    pub fn anchors(&self, bodies: &[RigidBody]) -> Option<[Vec3; 2]> {
+        match *self {
+            Self::Distance {
+                a,
+                b,
+                local_a,
+                local_b,
+                ..
+            }
+            | Self::Attachment {
+                a,
+                b,
+                local_a,
+                local_b,
+                ..
+            } => Some([
+                world_point(bodies, a, local_a),
+                world_point(bodies, b, local_b),
+            ]),
+            Self::Contact(_) => None,
+        }
+    }
+
     /// Joints have no velocity pass.
     pub(crate) fn solve_velocity(&self, bodies: &mut [RigidBody], h: f32, gravity: Vec3) {
         match self {
@@ -241,6 +265,12 @@ impl BodyView {
         self.linear_velocity += p * self.inverse_mass;
         self.angular_velocity += self.inverse_inertia * r.cross(p);
     }
+}
+
+/// Where `local` on `body` sits in the world at the body's current pose.
+pub(crate) fn world_point(bodies: &[RigidBody], body: BodyRef, local: Vec3) -> Vec3 {
+    let view = BodyView::load(bodies, body);
+    view.position + view.orientation * local
 }
 
 /// R diag(inv) R^T, which is diag(inv) itself when all three principal

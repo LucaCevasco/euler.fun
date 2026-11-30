@@ -1,0 +1,6 @@
+[
+    (0, Zoom(0.5)),
+    (600, SetCompliance(0, 0.0125)),
+    (1200, Capture("compliance")),
+    (1500, Quit),
+]

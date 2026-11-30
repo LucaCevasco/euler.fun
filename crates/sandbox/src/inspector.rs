@@ -1,34 +1,44 @@
-use egui::{Align2, Color32, FontId, RichText, Sense, Ui};
-use glam::{Quat, Vec2, Vec3};
-use physics_core::{Collider, Integrator, Snapshot};
+use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Ui};
+use glam::Vec3;
+use physics_core::{Collider, Constraint, Integrator, Telemetry};
 use sandbox::app::{App, DebugView, TickRecord, UiCommand};
 
 const ACCENT: Color32 = Color32::from_rgb(90, 200, 240);
 const DIM: Color32 = Color32::from_rgb(130, 136, 146);
+const ERROR: Color32 = Color32::from_rgb(255, 110, 110);
+/// More rows would push the telemetry out of reach in a large scene.
+const JOINT_ROWS: usize = 16;
 
-#[derive(Default)]
-pub struct Stats {
+/// The inspector's own state, outside the `App`.
+pub struct Inspector {
     /// Smoothed seconds per frame and ticks per frame. Rates are their
     /// ratios, since averaging 1 / dt overweights short frames.
     frame_dt: f32,
     ticks_per_frame: f32,
-    last: Option<TickRecord>,
-    /// Total energy after the first tick of the current world.
-    base_energy: Option<f32>,
+    /// Telemetry and contact count of the last tick.
+    last: Option<(Telemetry, usize)>,
+    /// The file the Save and Load buttons use.
+    scene_path: String,
 }
 
-impl Stats {
+impl Default for Inspector {
+    fn default() -> Self {
+        Self {
+            frame_dt: 0.0,
+            ticks_per_frame: 0.0,
+            last: None,
+            scene_path: "euler-scene.json".to_owned(),
+        }
+    }
+}
+
+impl Inspector {
     pub fn update(&mut self, frame_dt: f32, ticks: &[TickRecord]) {
         let smooth = |value: &mut f32, sample: f32| *value += 0.05 * (sample - *value);
         smooth(&mut self.frame_dt, frame_dt);
         smooth(&mut self.ticks_per_frame, ticks.len() as f32);
-        for record in ticks {
-            if record.telemetry.tick == 1 {
-                self.base_energy = Some(record.telemetry.total_energy);
-            }
-        }
-        if let Some(&last) = ticks.last() {
-            self.last = Some(last);
+        if let Some(last) = ticks.last() {
+            self.last = Some((last.telemetry, last.contacts));
         }
     }
 }
@@ -44,7 +54,12 @@ pub fn style(ctx: &egui::Context) {
 
 /// Lays out the panels and returns the viewport rectangle in points. Every
 /// change the user makes goes into `commands`.
-pub fn show(ui: &mut Ui, app: &App, stats: &Stats, commands: &mut Vec<UiCommand>) -> egui::Rect {
+pub fn show(
+    ui: &mut Ui,
+    app: &App,
+    inspector: &mut Inspector,
+    commands: &mut Vec<UiCommand>,
+) -> egui::Rect {
     egui::Panel::top("title").show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("EULER").strong().color(ACCENT));
@@ -59,7 +74,7 @@ pub fn show(ui: &mut Ui, app: &App, stats: &Stats, commands: &mut Vec<UiCommand>
             heading(ui, "PRESETS");
             for preset in presets::PRESETS {
                 if ui
-                    .selectable_label(app.preset.name == preset.name, preset.name)
+                    .selectable_label(app.source == preset.name, preset.name)
                     .clicked()
                 {
                     commands.push(UiCommand::LoadPreset(preset.name.to_owned()));
@@ -71,14 +86,16 @@ pub fn show(ui: &mut Ui, app: &App, stats: &Stats, commands: &mut Vec<UiCommand>
         .exact_size(290.0)
         .show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
+                scene(ui, app, &mut inspector.scene_path, commands);
                 world(ui, app, commands);
                 debug(ui, app, commands);
                 body(ui, app, commands);
-                telemetry(ui, app, stats);
+                joints(ui, app, commands);
+                telemetry(ui, app, inspector);
             });
         });
     egui::CentralPanel::no_frame()
-        .show(ui, |ui| viewport(ui, app, stats, commands))
+        .show(ui, |ui| viewport(ui, app, inspector, commands))
         .inner
 }
 
@@ -122,6 +139,26 @@ fn controls(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
     });
 }
 
+fn scene(ui: &mut Ui, app: &App, path: &mut String, commands: &mut Vec<UiCommand>) {
+    heading(ui, "SCENE");
+    ui.label(RichText::new(&app.title).strong());
+    if !app.source.is_empty() {
+        ui.label(RichText::new(&app.source).small().color(DIM));
+    }
+    if let Some(error) = &app.error {
+        ui.label(RichText::new(error).color(ERROR));
+    }
+    ui.add(egui::TextEdit::singleline(path).desired_width(f32::INFINITY));
+    ui.horizontal(|ui| {
+        if ui.button("Save").clicked() {
+            commands.push(UiCommand::SaveScene(path.clone()));
+        }
+        if ui.button("Load").clicked() {
+            commands.push(UiCommand::LoadScene(path.clone()));
+        }
+    });
+}
+
 fn world(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
     heading(ui, "WORLD");
     let config = app.world.config;
@@ -156,7 +193,7 @@ fn world(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
 
         ui.label("Substeps");
         let mut substeps = config.substeps;
-        if ui.add(egui::Slider::new(&mut substeps, 1..=40)).changed() {
+        if ui.add(egui::Slider::new(&mut substeps, 1..=400)).changed() {
             commands.push(UiCommand::SetSubsteps(substeps));
         }
         ui.end_row();
@@ -197,6 +234,7 @@ fn debug(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
             (DebugView::Contacts, flags.contacts, "Contacts"),
             (DebugView::Normals, flags.normals, "Normals"),
             (DebugView::Wireframe, flags.wireframe, "Wireframe"),
+            (DebugView::Trails, flags.trails, "Trails"),
         ] {
             let mut checked = on;
             if ui.checkbox(&mut checked, label).changed() {
@@ -293,14 +331,40 @@ fn body(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
     }
 }
 
-fn telemetry(ui: &mut Ui, app: &App, stats: &Stats) {
+fn joints(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
+    if app.world.constraints.is_empty() {
+        return;
+    }
+    heading(ui, "JOINTS");
+    egui::Grid::new("joints").num_columns(2).show(ui, |ui| {
+        for (i, joint) in app.world.constraints.iter().enumerate().take(JOINT_ROWS) {
+            let (kind, mut compliance) = match *joint {
+                Constraint::Distance { compliance, .. } => ("distance", compliance),
+                Constraint::Attachment { compliance, .. } => ("attachment", compliance),
+                Constraint::Contact(_) => continue,
+            };
+            ui.label(format!("#{i} {kind}"));
+            let slider = egui::Slider::new(&mut compliance, 0.0..=1.0)
+                .logarithmic(true)
+                .smallest_positive(1e-6)
+                .custom_formatter(|c, _| {
+                    if c == 0.0 {
+                        "rigid".to_owned()
+                    } else {
+                        format!("{:.0} N/m", 1.0 / c)
+                    }
+                });
+            if ui.add(slider).changed() {
+                commands.push(UiCommand::SetCompliance(i as u32, compliance));
+            }
+            ui.end_row();
+        }
+    });
+}
+
+fn telemetry(ui: &mut Ui, app: &App, inspector: &Inspector) {
     heading(ui, "TELEMETRY");
-    let Some(TickRecord {
-        telemetry: t,
-        contacts,
-        ..
-    }) = stats.last.filter(|r| r.telemetry.tick == app.world.tick)
-    else {
+    let Some((t, contacts)) = inspector.last.filter(|(t, _)| t.tick == app.world.tick) else {
         ui.label(RichText::new("No tick yet.").color(DIM));
         return;
     };
@@ -313,10 +377,11 @@ fn telemetry(ui: &mut Ui, app: &App, stats: &Stats) {
         row("Kinetic", format!("{:.3} J", t.kinetic_energy));
         row("Potential", format!("{:.3} J", t.potential_energy));
         row("Total", format!("{:.3} J", t.total_energy));
-        if let Some(base) = stats.base_energy.filter(|b| b.abs() > 1e-6) {
+        let start = app.start_energy;
+        if start.abs() > 1e-6 {
             row(
-                "Drift",
-                format!("{:+.3} %", 100.0 * (t.total_energy - base) / base.abs()),
+                "ΔE vs start",
+                format!("{:+.3} %", 100.0 * (t.total_energy - start) / start.abs()),
             );
         }
         row("Momentum", vector(t.linear_momentum));
@@ -334,16 +399,42 @@ fn vector(v: Vec3) -> String {
     format!("{:7.3} {:7.3} {:7.3}", v.x, v.y, v.z)
 }
 
-/// Orbits on drag, zooms on scroll, and selects on click.
-fn viewport(ui: &mut Ui, app: &App, stats: &Stats, commands: &mut Vec<UiCommand>) -> egui::Rect {
+/// Grabs a body or orbits on drag, zooms on scroll, and selects on click.
+fn viewport(
+    ui: &mut Ui,
+    app: &App,
+    inspector: &Inspector,
+    commands: &mut Vec<UiCommand>,
+) -> egui::Rect {
     let rect = ui.max_rect();
     let response = ui.interact(rect, egui::Id::unique("viewport"), Sense::click_and_drag());
-    if response.dragged() {
-        let delta = response.drag_delta();
-        commands.push(UiCommand::Orbit {
-            yaw: -0.3 * delta.x,
-            pitch: 0.3 * delta.y,
-        });
+    let to_viewport = |p: Pos2| {
+        (
+            2.0 * (p.x - rect.left()) / rect.width() - 1.0,
+            1.0 - 2.0 * (p.y - rect.top()) / rect.height(),
+        )
+    };
+    if response.drag_started() {
+        if let Some(press) = ui.input(|i| i.pointer.press_origin()) {
+            let (x, y) = to_viewport(press);
+            commands.push(UiCommand::Grab { x, y });
+        }
+    } else if response.dragged() {
+        if app.holding() {
+            if let Some(pointer) = response.interact_pointer_pos() {
+                let (x, y) = to_viewport(pointer);
+                commands.push(UiCommand::MoveGrab { x, y });
+            }
+        } else {
+            let delta = response.drag_delta();
+            commands.push(UiCommand::Orbit {
+                yaw: -0.3 * delta.x,
+                pitch: 0.3 * delta.y,
+            });
+        }
+    }
+    if response.drag_stopped() {
+        commands.push(UiCommand::Release);
     }
     if response.hovered() {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
@@ -354,64 +445,33 @@ fn viewport(ui: &mut Ui, app: &App, stats: &Stats, commands: &mut Vec<UiCommand>
     if response.clicked()
         && let Some(pointer) = response.interact_pointer_pos()
     {
-        let ndc = Vec2::new(
-            2.0 * (pointer.x - rect.left()) / rect.width() - 1.0,
-            1.0 - 2.0 * (pointer.y - rect.top()) / rect.height(),
-        );
-        let (origin, direction) = app.camera.ray(ndc, rect.width() / rect.height());
-        commands.push(UiCommand::Select(pick(&app.current, origin, direction)));
+        let (x, y) = to_viewport(pointer);
+        commands.push(UiCommand::Select(app.pick(x, y)));
     }
     let status = if app.paused { "PAUSED" } else { "SIMULATING" };
+    let hz = if app.paused {
+        0.0
+    } else {
+        inspector.ticks_per_frame / inspector.frame_dt
+    };
     ui.painter().text(
         rect.left_top() + egui::vec2(12.0, 10.0),
         Align2::LEFT_TOP,
         format!(
-            "{:.0} FPS · {:.0} Hz · {status}",
-            1.0 / stats.frame_dt,
-            stats.ticks_per_frame / stats.frame_dt
+            "{:.0} FPS · {hz:.0} Hz · {status}",
+            1.0 / inspector.frame_dt
         ),
         FontId::monospace(13.0),
         Color32::from_rgb(200, 206, 214),
     );
-    rect
-}
-
-/// The nearest body hit by the ray, testing spheres and boxes exactly.
-fn pick(snapshot: &Snapshot, origin: Vec3, direction: Vec3) -> Option<u32> {
-    let mut nearest: Option<(f32, u32)> = None;
-    for (i, body) in snapshot.bodies.iter().enumerate() {
-        let hit = match body.collider {
-            Collider::Sphere { radius } => ray_sphere(origin - body.position, direction, radius),
-            Collider::Box { half_extents } => {
-                let inverse: Quat = body.orientation.inverse();
-                ray_box(
-                    inverse * (origin - body.position),
-                    inverse * direction,
-                    half_extents,
-                )
-            }
-            Collider::Plane { .. } => None,
-        };
-        if let Some(t) = hit
-            && nearest.is_none_or(|(best, _)| t < best)
-        {
-            nearest = Some((t, i as u32));
-        }
+    if let Some(error) = &app.error {
+        ui.painter().text(
+            rect.left_top() + egui::vec2(12.0, 32.0),
+            Align2::LEFT_TOP,
+            error,
+            FontId::monospace(14.0),
+            ERROR,
+        );
     }
-    nearest.map(|(_, i)| i)
-}
-
-fn ray_sphere(origin: Vec3, direction: Vec3, radius: f32) -> Option<f32> {
-    let b = origin.dot(direction);
-    let disc = b * b - (origin.length_squared() - radius * radius);
-    (disc >= 0.0)
-        .then(|| -b - disc.sqrt())
-        .filter(|&t| t >= 0.0)
-}
-
-fn ray_box(origin: Vec3, direction: Vec3, half: Vec3) -> Option<f32> {
-    let inverse = direction.recip();
-    let (a, b) = ((-half - origin) * inverse, (half - origin) * inverse);
-    let (near, far) = (a.min(b).max_element(), a.max(b).min_element());
-    (near <= far && far >= 0.0).then_some(near.max(0.0))
+    rect
 }

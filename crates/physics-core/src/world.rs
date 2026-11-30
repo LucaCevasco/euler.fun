@@ -1,9 +1,11 @@
+use std::hash::{DefaultHasher, Hasher};
+
 use glam::Vec3;
 
-use crate::body::RigidBody;
+use crate::body::{Collider, RigidBody};
 use crate::collision::BroadPhase;
 use crate::integrator::{Integrator, integrate};
-use crate::solver::{Constraint, ConstraintId, find_contacts, solve_substep};
+use crate::solver::{BodyRef, Constraint, ConstraintId, find_contacts, solve_substep};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldConfig {
@@ -42,6 +44,10 @@ pub struct World {
     pub config: WorldConfig,
     pub bodies: Vec<RigidBody>,
     pub constraints: Vec<Constraint>,
+    /// A temporary joint, such as the cursor's hold on a body, solved after
+    /// `constraints`. Kept apart so adding and dropping it never shifts a
+    /// `ConstraintId`, and so a saved scene leaves it out.
+    pub grab: Option<Constraint>,
     pub tick: u64,
     broad_phase: BroadPhase,
     contacts: Vec<Constraint>,
@@ -53,6 +59,7 @@ impl World {
             config,
             bodies: Vec::new(),
             constraints: Vec::new(),
+            grab: None,
             tick: 0,
             broad_phase: BroadPhase::default(),
             contacts: Vec::new(),
@@ -93,6 +100,91 @@ impl World {
         &mut self.bodies[id.0 as usize]
     }
 
+    /// A hash of the bits of everything the next tick reads: the solver
+    /// config, each body's pose, velocities, mass, inertia, shape, material
+    /// and type, and each joint and the grab without their multipliers. The
+    /// tick count, the `prev_*` fields, which every substep overwrites before
+    /// reading, and the multipliers, which restart each substep, are left out.
+    pub fn state_hash(&self) -> u64 {
+        fn floats(hasher: &mut DefaultHasher, values: &[f32]) {
+            values.iter().for_each(|v| hasher.write_u32(v.to_bits()));
+        }
+        fn end(hasher: &mut DefaultHasher, body: BodyRef) {
+            hasher.write_u32(match body {
+                BodyRef::Rigid(id) => id.0,
+                BodyRef::Static => u32::MAX,
+            });
+        }
+        let h = &mut DefaultHasher::new();
+        let c = self.config;
+        floats(h, &[c.gravity.x, c.gravity.y, c.gravity.z, c.timestep]);
+        h.write_u32(c.substeps);
+        h.write_u32(c.solver_iterations);
+        h.write_u8(c.integrator as u8);
+        for body in &self.bodies {
+            floats(h, &body.position.to_array());
+            floats(h, &body.orientation.to_array());
+            floats(h, &body.linear_velocity.to_array());
+            floats(h, &body.angular_velocity.to_array());
+            floats(h, &[body.inverse_mass]);
+            floats(h, &body.inverse_inertia_local.to_array());
+            let m = body.material;
+            floats(h, &[m.restitution, m.static_friction, m.dynamic_friction]);
+            h.write_u8(body.body_type as u8);
+            match body.collider {
+                Collider::Sphere { radius } => {
+                    h.write_u8(0);
+                    floats(h, &[radius]);
+                }
+                Collider::Box { half_extents } => {
+                    h.write_u8(1);
+                    floats(h, &half_extents.to_array());
+                }
+                Collider::Plane { normal, offset } => {
+                    h.write_u8(2);
+                    floats(h, &[normal.x, normal.y, normal.z, offset]);
+                }
+            }
+        }
+        for joint in self.constraints.iter().chain(&self.grab) {
+            match *joint {
+                Constraint::Distance {
+                    a,
+                    b,
+                    local_a,
+                    local_b,
+                    rest_length,
+                    compliance,
+                    ..
+                } => {
+                    h.write_u8(0);
+                    end(h, a);
+                    end(h, b);
+                    floats(h, &local_a.to_array());
+                    floats(h, &local_b.to_array());
+                    floats(h, &[rest_length, compliance]);
+                }
+                Constraint::Attachment {
+                    a,
+                    b,
+                    local_a,
+                    local_b,
+                    compliance,
+                    ..
+                } => {
+                    h.write_u8(1);
+                    end(h, a);
+                    end(h, b);
+                    floats(h, &local_a.to_array());
+                    floats(h, &local_b.to_array());
+                    floats(h, &[compliance]);
+                }
+                Constraint::Contact(_) => h.write_u8(2),
+            }
+        }
+        h.finish()
+    }
+
     pub fn time(&self) -> f64 {
         self.tick as f64 * self.config.timestep as f64
     }
@@ -125,6 +217,7 @@ impl World {
             solve_substep(
                 &mut self.bodies,
                 &mut self.constraints,
+                self.grab.as_mut_slice(),
                 &mut self.contacts,
                 solver_iterations,
                 h,
