@@ -234,12 +234,15 @@ def main():
     change = frames[1199]["tick"]
     lines = numeric(telemetry)
     sag_at = {l["tick"]: CLOTH_PLANE - l["cloth"]["lowest"] for l in lines}
-    before = sag_at[change]
-    after = sag_at[change + 120]
-    still = max(abs(sag_at[t] - before) for t in range(change - 120, change + 1))
-    record(9, "stiffness-live", after - before > 0.01 and after - before > 5 * still,
-           f"stretch compliance 0 to 1e-3 m/N after tick {change}; sag {before:.4f} m then {after:.4f} m one second later ({1000 * (after - before):+.1f} mm), against a drift of {1000 * still:.2f} mm over the second before",
-           "sag deepens within one second of the change", [lane / "stiffness.png", telemetry], covered)
+    if change > 120 and change + 120 in sag_at:
+        before = sag_at[change]
+        after = sag_at[change + 120]
+        still = max(abs(sag_at[t] - before) for t in range(change - 120, change + 1))
+        passed = after - before > 0.01 and after - before > 5 * still
+        measured = f"stretch compliance 0 to 1e-3 m/N after tick {change}; sag {before:.4f} m then {after:.4f} m one second later ({1000 * (after - before):+.1f} mm), against a drift of {1000 * still:.2f} mm over the second before"
+    else:
+        passed, measured = False, f"the change landed at tick {change} and the run ended at tick {lines[-1]['tick']}, too few ticks to compare"
+    record(9, "stiffness-live", passed, measured, "sag deepens within one second of the change", [lane / "stiffness.png", telemetry], covered)
 
     def fine(scene):
         cloth_of(scene)["resolution"] = [80, 80]
