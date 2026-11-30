@@ -4,8 +4,8 @@ const RESOLUTION: u32 = 40;
 const CLOTH_SIZE: f32 = 6.0;
 const CLOTH_HEIGHT: f32 = 2.0;
 /// About 0.28 kg/m², a heavy net, since the cloth's drag is what stops the
-/// sphere. With a 2 kg cloth a 16 kg sphere still moved at 0.36 m/s after
-/// 8 s, against 0.14 m/s here.
+/// sphere. With a 2 kg cloth a 16 kg sphere still moved up or down at
+/// 0.36 m/s after 8 s, against 0.14 m/s here.
 const CLOTH_MASS: f32 = 10.0;
 const SPHERE_RADIUS: f32 = 0.5;
 const SPHERE_MASS: f32 = 4.0;

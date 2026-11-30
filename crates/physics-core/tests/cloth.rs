@@ -278,6 +278,23 @@ fn torn_corners_let_go() {
     );
 }
 
+/// Once a drop has sized the contact and pair buffers, Gravity Net steps
+/// with its sphere resting in the cloth without allocating.
+#[test]
+fn gravity_net_step_does_not_allocate() {
+    let (mut world, _) = gravity_net(4.0);
+    run(&mut world, 3.0);
+    let before = ALLOCATIONS.with(Cell::get);
+    let mut contacts = 0;
+    for _ in 0..60 {
+        world.step();
+        contacts += world.contacts().len();
+    }
+    let allocations = ALLOCATIONS.with(Cell::get) - before;
+    assert!(contacts > 0, "no contacts while counting");
+    assert_eq!(allocations, 0, "step allocated {allocations} times");
+}
+
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
