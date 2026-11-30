@@ -28,6 +28,7 @@ const JOINT: [f32; 4] = [0.62, 0.66, 0.72, 0.9];
 /// White, so it shows on the selected body it sits on.
 const GRAB: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CLOTH: [f32; 4] = [0.16, 0.24, 0.36, 1.0];
+const CLOTH_WIRE: [f32; 4] = [0.32, 0.48, 0.70, 1.0];
 /// Muted linear colors, cycled by body index.
 const PALETTE: [[f32; 4]; 6] = [
     [0.09, 0.36, 0.42, 1.0],
@@ -333,6 +334,16 @@ impl Renderer {
             frame.alpha,
             cloth,
         );
+        if frame.debug.wireframe {
+            for triangle in &frame.current.triangles {
+                for k in 0..3 {
+                    for i in [triangle[k], triangle[(k + 1) % 3]] {
+                        let position = Vec3::from(cloth[i as usize].position);
+                        scene_lines.push(LineVertex::new(position, CLOTH_WIRE));
+                    }
+                }
+            }
+        }
         self.cloth_vertices.write(device, queue, cloth);
         let indices: &[u32] = bytemuck::cast_slice(&frame.current.triangles);
         self.cloth_indices.write(device, queue, indices);
@@ -397,7 +408,7 @@ impl Renderer {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..instances.len);
             }
         }
-        if self.cloth_indices.len > 0 {
+        if self.cloth_indices.len > 0 && !self.wireframe {
             pass.set_pipeline(&self.pipelines.cloth);
             pass.set_vertex_buffer(0, self.cloth_vertices.buffer.slice(..));
             pass.set_vertex_buffer(1, self.cloth_instance.slice(..));
