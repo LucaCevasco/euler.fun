@@ -4,13 +4,14 @@ A physics engine written from scratch in Rust, with a 3D lab to play with it.
 
 It is not a game engine. It is a place to experiment with computational physics. You can change gravity in the middle of a fall, slow time down, compare two numerical methods, grab a pendulum and throw it, or turn on the layers that show what you normally cannot see: contacts, normals, collision boxes.
 
-The first big goal is **Gravity Net**. A heavy sphere falls onto a cloth hung by its four corners, stretches it, bounces back, and tears through it if it is heavy enough.
+The first big goal, now built, is **Gravity Net**. A sphere falls onto a hanging cloth, stretches it, and bounces back. A heavy enough sphere tears a hole in it and falls through.
 
-![Two double pendulums that start one millionth of a radian apart](docs/review/e3-review-chaos.png)
+![A 200 kg sphere tears through Gravity Net](docs/review/e4-review-tear.png)
 
 ## What you can do today
 
 - **Watch rigid bodies fall and collide.** Spheres, boxes, and planes, with rotation, bounce, and friction.
+- **Drop things on cloth.** A net sags under weight, throws objects back up, and tears when the tension passes a threshold. Soften or stiffen it live.
 - **Grab anything with the mouse.** Drag a body and it follows the cursor with its own inertia. Let go and it falls freely.
 - **Change the laws of the world live.** Gravity, time scale, solver precision, and the integration method, without restarting.
 - **Edit a body or a joint.** Click a body to change its mass, bounce, or friction while it moves. Turn a rigid rod into a soft spring with one slider.
@@ -21,6 +22,8 @@ The first big goal is **Gravity Net**. A heavy sphere falls onto a cloth hung by
 - **Read the physics as numbers.** Kinetic, potential, and total energy, linear and angular momentum, contact count, and how long each step takes.
 - **Script everything.** A script can drive the window, take screenshots, and record telemetry. That is how every stage is verified.
 
+![Two double pendulums that start one millionth of a radian apart](docs/review/e3-review-chaos.png)
+
 ![Newton's Cradle](docs/review/e3-review-cradle.png)
 
 ## Running it
@@ -28,7 +31,7 @@ The first big goal is **Gravity Net**. A heavy sphere falls onto a cloth hung by
 You need [Rust](https://rustup.rs). The repo pins the version in `rust-toolchain.toml` and `rustup` installs it for you. It is tested on macOS with Metal so far.
 
 ```sh
-cargo run --release -p sandbox -- --preset chaos-theory
+cargo run --release -p sandbox -- --preset gravity-net
 ```
 
 | Preset | What it shows |
@@ -37,6 +40,7 @@ cargo run --release -p sandbox -- --preset chaos-theory
 | `chaos-theory` | Two double pendulums one millionth of a radian apart. Their trails split after about 7 seconds. |
 | `newtons-cradle` | Five hanging balls. The far ball leaves with the striker's speed. |
 | `springs` | Three masses on springs of different stiffness, each with its own period. |
+| `gravity-net` | A 4 kg sphere onto a 40 by 40 cloth. Turn on Tearing and raise the mass to 200 kg to tear through it. |
 | `crowd` | 1000 spheres in a pile, for performance. |
 
 Every preset also exists as a file in `assets/scenes/`, so you can open one, change it, and load it:
@@ -56,11 +60,12 @@ cargo run --release -p sandbox -- --scene assets/scenes/newtons-cradle.json
 | Right, **DEBUG DRAW** | Debug layers, including pendulum trails. |
 | Right, **SELECTED BODY** | The body you clicked, with its mass, bounce, friction, position, and velocity. |
 | Right, **JOINTS** | One slider per joint, from rigid to soft, shown in N/m. |
+| Right, **CLOTH** | Stretch, shear, and bending stiffness, tearing, and the coupling mode. |
 | Right, **TELEMETRY** | Energy, momentum, contacts, and time per step. |
 | Bottom | Play or Pause, Step, Reset, and speeds from 0.1× to 2×. |
 
 With the mouse:
-- **Drag a body** to grab it and move it.
+- **Drag a body or the cloth** to grab it and move it.
 - **Drag empty space** to orbit the camera.
 - **Scroll** to zoom.
 - **Click a body** to select it.
@@ -117,9 +122,9 @@ The MVP is built in five stages, each verified before the next one starts. The d
 | **E1** | The XPBD solver and collisions between rigid bodies. | Done |
 | **E2** | The window: renderer, camera, inspector, telemetry, and debug draw. | Done |
 | **E3** | Springs, grabbing with the mouse, the Chaos Theory and Newton's Cradle presets, and JSON scene files. | Done |
-| **E4** | Cloth with two-way collisions, tearing, and the **Gravity Net** preset. | Next |
+| **E4** | Cloth with two-way collisions, tearing, and the **Gravity Net** preset. | Done |
 
-E4 brings cloth. A net sags deeper the heavier the object that falls on it, pushes back, and tears when the tension passes a threshold.
+That completes the MVP.
 
 ### After the MVP
 
@@ -149,17 +154,17 @@ flowchart LR
 
 | Crate | What it holds |
 |---|---|
-| `physics-core` | The engine: world, bodies, integrators, collisions, the XPBD solver, telemetry, and scene files. It depends only on `glam`, `serde`, and `serde_json`. It never knows a window exists. |
+| `physics-core` | The engine: world, bodies, cloth, integrators, collisions, the XPBD solver, telemetry, and scene files. It depends only on `glam`, `serde`, and `serde_json`. It never knows a window exists. |
 | `renderer` | Draws one snapshot of the world per frame with wgpu. It never changes the physics. |
 | `presets` | Each scene, built only through the engine's public API. |
 | `sandbox` | The app: window, interface, scripts, screenshots, and telemetry. |
 
 ## How we know it works
 
-- **Tests against analytic solutions.** Free fall against the exact formula, spring energy, angular momentum conservation, pendulum and spring periods, and save and reload giving the same world. Run them with `cargo test --workspace`.
+- **Tests against analytic solutions.** Free fall against the exact formula, spring energy, angular momentum conservation, pendulum and spring periods, pins carrying the cloth's weight, momentum conserved through the cloth, and save and reload giving the same world. Run them with `cargo test --workspace`.
 - **Determinism.** The same scene with the same inputs gives the same bits, every time.
 - **Lanes.** Each stage runs ten checks on the real binary, with screenshots and telemetry, and each one has a numeric pass condition.
-- **Measured performance.** With 1000 spheres, a physics step takes 3.5 ms and the p95 frame is 8.6 ms, against a 16.7 ms limit. Loading the largest scene file takes 0.9 ms. The numbers are in [docs/perf.md](docs/perf.md).
+- **Measured performance.** With 1000 spheres, a physics step takes 3.5 ms and the p95 frame is 8.6 ms, against a 16.7 ms limit. Loading the largest scene file takes 0.9 ms, and an 80 by 80 cloth steps in 3 ms. The numbers are in [docs/perf.md](docs/perf.md).
 
 ## Documents
 
