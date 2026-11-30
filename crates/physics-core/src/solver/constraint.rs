@@ -351,6 +351,7 @@ pub(crate) fn world_point(
 
 /// R diag(inv) R^T, which is diag(inv) itself when all three principal
 /// moments are equal, as for spheres and cubes.
+#[inline]
 fn world_inverse_inertia(orientation: Quat, inv: Vec3) -> Mat3 {
     if inv.x == inv.y && inv.y == inv.z {
         return Mat3::from_diagonal(inv);

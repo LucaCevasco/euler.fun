@@ -102,6 +102,7 @@ impl Contact {
         }
     }
 
+    #[inline]
     fn load(&self, bodies: &[RigidBody], particles: &[Particle]) -> (BodyView, BodyView) {
         let b = BodyView::load(bodies, particles, self.b);
         (
