@@ -2,7 +2,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use physics_core::{
-    BodyId, ClothBuilder, ClothId, ClothMaterial, Coupling, RigidBodyBuilder, Vec3, World,
+    BodyId, ClothBuilder, ClothId, ClothMaterial, Coupling, RigidBodyBuilder, Scene, Vec3, World,
     WorldConfig,
 };
 
@@ -295,6 +295,38 @@ fn gravity_net_step_does_not_allocate() {
     let allocations = ALLOCATIONS.with(Cell::get) - before;
     assert!(contacts > 0, "no contacts while counting");
     assert_eq!(allocations, 0, "step allocated {allocations} times");
+}
+
+/// A save taken while a 200 kg sphere sinks into the net, just after the
+/// first links under it tore, reloads with the same hash, torn links, and
+/// triangles, and both worlds then step on bit for bit.
+#[test]
+fn saved_cloth_resumes_where_it_was() {
+    let (mut world, _) = gravity_net(200.0);
+    world.cloth_mut(ClothId(0)).set_tear_threshold(Some(400.0));
+    while world.telemetry().cloth.unwrap().torn == 0 {
+        world.step();
+    }
+    let json = Scene::from_world("torn", &world).to_json();
+    let mut reloaded = Scene::from_json(&json).unwrap().build().unwrap();
+    let torn = |world: &World| {
+        let cloth = world.cloth(ClothId(0));
+        (world.telemetry().cloth.unwrap().torn, cloth.triangles.len())
+    };
+    eprintln!(
+        "saved at tick {} with (torn, triangles) {:?}, {} bytes",
+        world.tick,
+        torn(&world),
+        json.len()
+    );
+    assert_eq!(reloaded.state_hash(), world.state_hash());
+    assert_eq!(torn(&reloaded), torn(&world));
+    for _ in 0..120 {
+        world.step();
+        reloaded.step();
+    }
+    assert_eq!(reloaded.state_hash(), world.state_hash());
+    assert_eq!(torn(&reloaded), torn(&world));
 }
 
 thread_local! {
