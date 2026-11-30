@@ -47,8 +47,9 @@ fn crowd_1000(c: &mut Criterion) {
     assert!(!world.contacts().is_empty(), "the pile has no contacts");
 }
 
-/// Gravity Net with an 80 by 80 cloth, 3 s after the drop, when the 4 kg
-/// sphere rests in the cloth, stepped at the default solver config.
+/// Gravity Net with an 80 by 80 cloth pinned at every third edge particle,
+/// 3 s after the drop, when the 4 kg sphere rests in the cloth, stepped at
+/// the default solver config.
 fn cloth_80(c: &mut Criterion) {
     let mut world = World::new(WorldConfig::default());
     world.spawn(RigidBodyBuilder::plane(Vec3::Y, 0.0).build());
@@ -64,7 +65,7 @@ fn cloth_80(c: &mut Criterion) {
             .size(6.0, 6.0)
             .position(Vec3::new(0.0, 2.0, 0.0))
             .mass(10.0)
-            .pin_corners(),
+            .pin_edges(3),
     );
     for _ in 0..360 {
         world.step();
