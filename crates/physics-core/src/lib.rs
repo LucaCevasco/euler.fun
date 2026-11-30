@@ -10,7 +10,8 @@ mod world;
 
 pub use body::{BodyType, Collider, PhysicsMaterial, RigidBody, RigidBodyBuilder};
 pub use cloth::{
-    Cloth, ClothBuilder, ClothId, ClothMaterial, Coupling, Link, Particle, ParticleId, Pins,
+    Cloth, ClothBuilder, ClothId, ClothMaterial, ClothState, Coupling, Link, Particle, ParticleId,
+    ParticleState, Pins,
 };
 pub use glam::{Quat, Vec3};
 pub use integrator::Integrator;

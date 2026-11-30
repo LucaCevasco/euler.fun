@@ -77,7 +77,7 @@ impl World {
                     .iter()
                     .map(|c| c.pin_force(&self.particles, self.substep()))
                     .sum(),
-                torn: self.cloths.iter().map(|c| c.torn).sum(),
+                torn: self.cloths.iter().map(|c| c.torn.len() as u32).sum(),
                 lowest: self
                     .particles
                     .iter()

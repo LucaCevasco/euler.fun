@@ -242,10 +242,10 @@ fn tearing_does_not_allocate() {
     let cloth = world.cloth(ClothId(0));
     eprintln!(
         "{} links torn, {} of {triangles} triangles left",
-        cloth.torn,
+        cloth.torn.len(),
         cloth.triangles.len()
     );
-    assert!(cloth.torn > 0);
+    assert!(!cloth.torn.is_empty());
     assert!(cloth.triangles.len() < triangles);
     assert_eq!(allocations, 0, "tearing allocated {allocations} times");
 }

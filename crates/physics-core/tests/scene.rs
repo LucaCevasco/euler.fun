@@ -194,7 +194,7 @@ fn bad_cloth_names_field() {
         .unwrap();
     assert_eq!(built.particles.len(), 12);
 
-    let cases: [(&str, Breakage, &str); 5] = [
+    let cases: [(&str, Breakage, &str); 7] = [
         (
             "one row",
             |s| s["entities"][0]["resolution"] = json!([4, 1]),
@@ -209,6 +209,20 @@ fn bad_cloth_names_field() {
             "edge pins every 0",
             |s| s["entities"][0]["pins"] = json!({"edges": {"every": 0}}),
             "entities[0].pins.every",
+        ),
+        (
+            "too few saved particles",
+            |s| s["entities"][0]["state"] = json!({"particles": [], "torn": []}),
+            "entities[0].state.particles",
+        ),
+        (
+            "torn pair that is no link",
+            |s| {
+                let at_rest = json!({"position": [0.0, 0.0, 0.0], "velocity": [0.0, 0.0, 0.0]});
+                s["entities"][0]["state"] =
+                    json!({"particles": vec![at_rest; 12], "torn": [[0, 3]]});
+            },
+            "entities[0].state.torn[0]",
         ),
         (
             "zero tear threshold",

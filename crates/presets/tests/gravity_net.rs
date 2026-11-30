@@ -100,6 +100,9 @@ fn light_spheres_do_not_tear() {
             peak = links.fold(peak, |peak, link| peak.max(-link.lambda() / (h * h)));
         }
         eprintln!("{mass} kg: peak link tension {peak:.0} N");
-        assert_eq!(world.cloth(ClothId(0)).torn, 0, "{mass} kg tore the net");
+        assert!(
+            world.cloth(ClothId(0)).torn.is_empty(),
+            "{mass} kg tore the net"
+        );
     }
 }

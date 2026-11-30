@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ops::Range;
 
 use glam::Vec3;
@@ -137,7 +138,8 @@ pub enum Pins {
 }
 
 /// A flat grid of particles in the horizontal plane, centred on
-/// `position`. It is also the scene file's cloth entity.
+/// `position`, or a saved cloth resuming from `state`. It is also the
+/// scene file's cloth entity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClothBuilder {
@@ -153,6 +155,25 @@ pub struct ClothBuilder {
     pub mass: f32,
     #[serde(default)]
     pub material: ClothMaterial,
+    /// Where a saved cloth resumes, or `None` to start flat and whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<ClothState>,
+}
+
+/// A cloth's particles in row-major order, and its torn links by the
+/// row-major indices of their ends, lower first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClothState {
+    pub particles: Vec<ParticleState>,
+    pub torn: Vec<[u32; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleState {
+    pub position: Vec3,
+    pub velocity: Vec3,
 }
 
 fn default_mass() -> f32 {
@@ -168,6 +189,7 @@ impl ClothBuilder {
             pins: Pins::Grid(Vec::new()),
             mass: default_mass(),
             material: ClothMaterial::default(),
+            state: None,
         }
     }
 
@@ -229,8 +251,9 @@ impl ClothBuilder {
         self.mass / (x * z) as f32
     }
 
-    /// The particles in row-major order, from `-size / 2` to `size / 2`.
-    pub(crate) fn particles(&self) -> Vec<Particle> {
+    /// The particles at rest on the flat grid, in row-major order from
+    /// `-size / 2` to `size / 2`.
+    pub(crate) fn flat_particles(&self) -> Vec<Particle> {
         let [nx, nz] = self.resolution;
         let step = [0, 1].map(|k| self.size[k] / (self.resolution[k] - 1) as f32);
         let corner = self.position - 0.5 * Vec3::new(self.size[0], 0.0, self.size[1]);
@@ -248,6 +271,19 @@ impl ClothBuilder {
         }
         particles
     }
+
+    /// The particles a new cloth starts from, flat or as saved.
+    pub(crate) fn particles(&self) -> Vec<Particle> {
+        let mut particles = self.flat_particles();
+        for (particle, saved) in particles
+            .iter_mut()
+            .zip(self.state.iter().flat_map(|s| &s.particles))
+        {
+            particle.position = saved.position;
+            particle.velocity = saved.velocity;
+        }
+        particles
+    }
 }
 
 /// A cloth whose particles sit at `particles` in `World::particles`. Its
@@ -255,8 +291,8 @@ impl ClothBuilder {
 /// joints by the same solver.
 #[derive(Debug, Clone)]
 pub struct Cloth {
-    /// How the cloth was built, with the material it has now. A saved
-    /// scene stores this, so a saved cloth restarts flat.
+    /// How the cloth was built, with the material it has now and without
+    /// the state it resumed from.
     pub builder: ClothBuilder,
     pub particles: Range<u32>,
     /// Links of each kind, indexed by `Link as usize`. Within a kind no two
@@ -265,16 +301,14 @@ pub struct Cloth {
     /// Two per grid cell, by world particle index. A triangle goes when a
     /// link along one of its edges tears.
     pub triangles: Vec<[u32; 3]>,
-    /// Links broken so far.
-    pub torn: u32,
-    /// The ends of the links that tore in this substep. It holds capacity
-    /// for every link so tearing never allocates.
-    tearing: Vec<[u32; 2]>,
+    /// The ends of every link broken so far, by world particle index, lower
+    /// first. It holds capacity for every link so tearing never allocates.
+    pub torn: Vec<[u32; 2]>,
 }
 
 impl Cloth {
     /// The cloth `builder` describes, with its first particle at `first`.
-    pub(crate) fn new(builder: ClothBuilder, first: u32) -> Self {
+    pub(crate) fn new(mut builder: ClothBuilder, first: u32) -> Self {
         let [nx, nz] = builder.resolution;
         let id = |x: u32, z: u32| first + z * nx + x;
         let mut links: [Vec<Constraint>; 3] = Default::default();
@@ -289,7 +323,11 @@ impl Cloth {
                 builder.material.compliance(kind),
             ));
         };
-        let positions: Vec<Vec3> = builder.particles().iter().map(|p| p.position).collect();
+        let positions: Vec<Vec3> = builder
+            .flat_particles()
+            .iter()
+            .map(|p| p.position)
+            .collect();
         // Each kind is laid out in passes whose links share no particle, so
         // consecutive solves do not wait on each other's writes.
         for (kind, span, phases) in [(Link::Stretch, 1, 2), (Link::Bending, 2, 4)] {
@@ -314,21 +352,28 @@ impl Cloth {
                 }
             }
         }
-        let triangles = (0..nz - 1)
+        let mut triangles = (0..nz - 1)
             .flat_map(|z| (0..nx - 1).map(move |x| (x, z)))
             .flat_map(|(x, z)| {
                 let (a, b, c, d) = (id(x, z), id(x + 1, z), id(x, z + 1), id(x + 1, z + 1));
                 [[a, c, d], [a, d, b]]
             })
             .collect();
-        let count = links.iter().map(Vec::len).sum();
+        let mut torn = Vec::with_capacity(links.iter().map(Vec::len).sum());
+        if let Some(state) = builder.state.take() {
+            torn.extend(state.torn.iter().map(|&[a, b]| [first + a, first + b]));
+            let gone: HashSet<[u32; 2]> = torn.iter().copied().collect();
+            for links in &mut links {
+                links.retain(|link| !gone.contains(&particle_ends(link)));
+            }
+            drop_triangles(&mut triangles, &torn);
+        }
         Self {
             builder,
             particles: first..first + nx * nz,
             links,
             triangles,
-            torn: 0,
-            tearing: Vec::with_capacity(count),
+            torn,
         }
     }
 
@@ -393,39 +438,32 @@ impl Cloth {
             links,
             triangles,
             torn,
-            tearing,
             ..
         } = self;
         let Some(threshold) = builder.material.tear_threshold else {
             return;
         };
         let limit = -threshold * h * h;
-        let mut stretched = 0;
+        let start = torn.len();
+        let mut stretched = start;
         for (kind, links) in Link::ALL.into_iter().zip(links.iter_mut()) {
             links.retain(|link| {
                 let ends = particle_ends(link);
                 let across = kind == Link::Bending
-                    && tearing[..stretched].iter().any(|&torn| bridges(ends, torn));
+                    && torn[start..stretched].iter().any(|&t| bridges(ends, t));
                 let keep = link.lambda() >= limit && !across;
                 if !keep {
-                    tearing.push(ends);
+                    torn.push(ends);
                 }
                 keep
             });
             if kind == Link::Stretch {
-                stretched = tearing.len();
+                stretched = torn.len();
             }
         }
-        if tearing.is_empty() {
-            return;
+        if torn.len() > start {
+            drop_triangles(triangles, &torn[start..]);
         }
-        *torn += tearing.len() as u32;
-        triangles.retain(|t| {
-            !tearing
-                .iter()
-                .any(|&[a, b]| t.contains(&a) && t.contains(&b))
-        });
-        tearing.clear();
     }
 
     /// The force the pinned particles exert on the rest of the cloth
@@ -467,6 +505,11 @@ impl Cloth {
             .map(|(_, lift)| lift)
             .reduce(f32::min)
     }
+}
+
+/// Drops the triangles that have a link of `torn` along an edge.
+fn drop_triangles(triangles: &mut Vec<[u32; 3]>, torn: &[[u32; 2]]) {
+    triangles.retain(|t| !torn.iter().any(|&[a, b]| t.contains(&a) && t.contains(&b)));
 }
 
 /// Whether bending link `[p, q]` spans stretch link `[a, b]`. Both run

@@ -4,7 +4,7 @@ use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::body::{BodyType, Collider, PhysicsMaterial, RigidBodyBuilder};
-use crate::cloth::{ClothBuilder, Pins};
+use crate::cloth::{ClothBuilder, ClothState, ParticleState, Pins};
 use crate::integrator::Integrator;
 use crate::solver::{BodyRef, Constraint};
 use crate::world::{World, WorldConfig};
@@ -42,7 +42,8 @@ pub struct SceneWorld {
 
 /// Joint ends name a rigid body by its index in `entities`, or the static
 /// world frame by null, where the anchor is a world point. A cloth is its
-/// flat starting grid.
+/// flat starting grid, with its particles and torn links once it has moved
+/// or torn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -161,13 +162,11 @@ impl Scene {
         out
     }
 
-    /// The bodies, cloths, and joints of `world`. Bodies and joints are
-    /// saved at their current state and cloths as built, with their current
-    /// material. The grab, the tick count, the contacts of the last substep,
-    /// and joints that hold a particle are left out.
-    ///
-    /// ponytail: a saved cloth restarts flat and whole. Store particle
-    /// states and torn links if a save must resume a deformed cloth.
+    /// The bodies, cloths, and joints of `world` at their current state,
+    /// with each cloth's current material. A cloth still flat, at rest, and
+    /// whole is saved as its grid alone, which keeps preset files small.
+    /// The grab, the tick count, the contacts of the last substep, and
+    /// joints that hold a particle are left out.
     pub fn from_world(name: &str, world: &World) -> Self {
         let config = world.config;
         let bodies = world.bodies.iter().map(|b| {
@@ -199,10 +198,35 @@ impl Scene {
             }
             Entity::RigidBody(body)
         });
-        let cloths = world
-            .cloths
-            .iter()
-            .map(|cloth| Entity::Cloth(cloth.builder.clone()));
+        let cloths = world.cloths.iter().map(|cloth| {
+            let mut builder = cloth.builder.clone();
+            let first = cloth.particles.start;
+            let particles = &world.particles[first as usize..cloth.particles.end as usize];
+            let bits = |v: Vec3| v.to_array().map(f32::to_bits);
+            let fresh = cloth.torn.is_empty()
+                && particles
+                    .iter()
+                    .zip(builder.flat_particles())
+                    .all(|(p, flat)| {
+                        bits(p.position) == bits(flat.position)
+                            && bits(p.velocity) == bits(Vec3::ZERO)
+                    });
+            builder.state = (!fresh).then(|| ClothState {
+                particles: particles
+                    .iter()
+                    .map(|p| ParticleState {
+                        position: p.position,
+                        velocity: p.velocity,
+                    })
+                    .collect(),
+                torn: cloth
+                    .torn
+                    .iter()
+                    .map(|&[a, b]| [a - first, b - first])
+                    .collect(),
+            });
+            Entity::Cloth(builder)
+        });
         let index = |body: BodyRef| match body {
             BodyRef::Rigid(id) => Some(Some(id.0)),
             BodyRef::Static => Some(None),
@@ -379,6 +403,39 @@ fn validate_cloth(at: &str, cloth: &ClothBuilder) -> Result<(), SceneError> {
     positive(at, "material.thickness", &[m.thickness])?;
     if let Some(threshold) = m.tear_threshold {
         positive(at, "material.tearThreshold", &[threshold])?;
+    }
+    let Some(state) = &cloth.state else {
+        return Ok(());
+    };
+    if state.particles.len() != (nx * nz) as usize {
+        return Err(SceneError::new(
+            format!("{at}.state.particles"),
+            format!("needs {} particles, got {}", nx * nz, state.particles.len()),
+        ));
+    }
+    for (k, p) in state.particles.iter().enumerate() {
+        finite(
+            at,
+            &format!("state.particles[{k}].position"),
+            p.position.to_array(),
+        )?;
+        finite(
+            at,
+            &format!("state.particles[{k}].velocity"),
+            p.velocity.to_array(),
+        )?;
+    }
+    let link = |a: u32, b: u32| {
+        a < b && b < nx * nz && {
+            let step = [(b % nx) as i64 - (a % nx) as i64, (b / nx - a / nx) as i64];
+            matches!(step, [1 | 2, 0] | [0, 1 | 2] | [1 | -1, 1])
+        }
+    };
+    if let Some(k) = state.torn.iter().position(|&[a, b]| !link(a, b)) {
+        return Err(SceneError::new(
+            format!("{at}.state.torn[{k}]"),
+            "not a link of the grid",
+        ));
     }
     Ok(())
 }

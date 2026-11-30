@@ -381,7 +381,7 @@ fn cloths(ui: &mut Ui, app: &App, commands: &mut Vec<UiCommand>) {
             ui.monospace(cloth.particles.len().to_string());
             ui.end_row();
             ui.label("Links torn");
-            ui.monospace(cloth.torn.to_string());
+            ui.monospace(cloth.torn.len().to_string());
             ui.end_row();
             for (kind, label) in [
                 (Link::Stretch, "Stretch"),
