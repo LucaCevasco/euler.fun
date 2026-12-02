@@ -9,6 +9,8 @@ pub const SAMPLES: u32 = 4;
 pub struct Pipelines {
     pub layout: wgpu::BindGroupLayout,
     pub mesh: wgpu::RenderPipeline,
+    /// Lit like `mesh` but from both sides.
+    pub cloth: wgpu::RenderPipeline,
     pub grid: wgpu::RenderPipeline,
     /// Mesh edges, hidden behind nearer edges.
     pub wire: wgpu::RenderPipeline,
@@ -127,6 +129,16 @@ impl Pipelines {
                 fragment: "fs_mesh",
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 cull: Some(wgpu::Face::Back),
+                blend: None,
+                depth_write: true,
+                depth_compare: wgpu::CompareFunction::Less,
+            }),
+            cloth: build(Variant {
+                module: &lit,
+                vertex: ("vs_mesh", MESH_VERTEX),
+                fragment: "fs_cloth",
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull: None,
                 blend: None,
                 depth_write: true,
                 depth_compare: wgpu::CompareFunction::Less,

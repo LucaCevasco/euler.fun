@@ -1,0 +1,6 @@
+[
+    (0, Zoom(0.9)),
+    (0, Orbit(yaw: -10.0, pitch: -12.0)),
+    (112, Capture("rebound")),
+    (480, Quit),
+]

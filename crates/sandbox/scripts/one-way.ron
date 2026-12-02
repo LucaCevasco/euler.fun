@@ -1,0 +1,6 @@
+[
+    (0, Zoom(0.9)),
+    (0, Orbit(yaw: -10.0, pitch: -12.0)),
+    (98, Capture("one-way")),
+    (240, Quit),
+]

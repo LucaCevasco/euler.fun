@@ -1,5 +1,5 @@
 use criterion::{Criterion, criterion_group, criterion_main};
-use physics_core::{RigidBodyBuilder, Scene, Vec3, World, WorldConfig};
+use physics_core::{ClothBuilder, RigidBodyBuilder, Scene, Vec3, World, WorldConfig};
 use std::hint::black_box;
 
 #[path = "../examples/common/crowd_scene.rs"]
@@ -47,6 +47,35 @@ fn crowd_1000(c: &mut Criterion) {
     assert!(!world.contacts().is_empty(), "the pile has no contacts");
 }
 
+/// Gravity Net with an 80 by 80 cloth pinned at every third edge particle,
+/// 3 s after the drop, when the 4 kg sphere rests in the cloth, stepped at
+/// the default solver config.
+fn cloth_80(c: &mut Criterion) {
+    let mut world = World::new(WorldConfig::default());
+    world.spawn(RigidBodyBuilder::plane(Vec3::Y, 0.0).build());
+    world.spawn(
+        RigidBodyBuilder::sphere(0.5)
+            .mass(4.0)
+            .restitution(0.0)
+            .position(Vec3::new(0.0, 5.0, 0.0))
+            .build(),
+    );
+    world.spawn_cloth(
+        ClothBuilder::grid(80, 80)
+            .size(6.0, 6.0)
+            .position(Vec3::new(0.0, 2.0, 0.0))
+            .mass(10.0)
+            .pin_edges(3),
+    );
+    for _ in 0..360 {
+        world.step();
+    }
+    let start_tick = world.tick;
+    c.bench_function("cloth_80", |b| b.iter(|| black_box(&mut world).step()));
+    assert!(world.tick > start_tick, "bench never stepped the world");
+    assert!(!world.contacts().is_empty(), "the sphere left the cloth");
+}
+
 /// Reads, parses, validates, and builds the largest preset file, the
 /// 1000-sphere crowd.
 fn scene_load(c: &mut Criterion) {
@@ -62,5 +91,11 @@ fn scene_load(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, step_1000_free_bodies, crowd_1000, scene_load);
+criterion_group!(
+    benches,
+    step_1000_free_bodies,
+    crowd_1000,
+    cloth_80,
+    scene_load
+);
 criterion_main!(benches);

@@ -143,6 +143,32 @@ pub fn plane(half: f32) -> MeshData {
     }
 }
 
+/// The cloth for one frame: every particle blended from `previous` to
+/// `current` by `alpha`, with the sum of the normals of the triangles around
+/// it, which the shader normalizes. Torn triangles are gone from
+/// `triangles`, so they are not drawn.
+pub fn cloth(
+    previous: &[Vec3],
+    current: &[Vec3],
+    triangles: &[[u32; 3]],
+    alpha: f32,
+    vertices: &mut Vec<Vertex>,
+) {
+    vertices.clear();
+    vertices.extend(current.iter().enumerate().map(|(i, p)| Vertex {
+        position: previous.get(i).unwrap_or(p).lerp(*p, alpha).to_array(),
+        normal: [0.0; 3],
+    }));
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|i| Vec3::from(vertices[i as usize].position));
+        let normal = (b - a).cross(c - a);
+        for &i in triangle {
+            let n = &mut vertices[i as usize].normal;
+            *n = (Vec3::from(*n) + normal).to_array();
+        }
+    }
+}
+
 pub struct GpuMesh {
     pub vertices: wgpu::Buffer,
     pub indices: wgpu::Buffer,

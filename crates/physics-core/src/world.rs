@@ -3,9 +3,12 @@ use std::hash::{DefaultHasher, Hasher};
 use glam::Vec3;
 
 use crate::body::{Collider, RigidBody};
+use crate::cloth::{Cloth, ClothBuilder, ClothId, Particle, ParticleId};
 use crate::collision::BroadPhase;
 use crate::integrator::{Integrator, integrate};
-use crate::solver::{BodyRef, Constraint, ConstraintId, find_contacts, solve_substep};
+use crate::solver::{
+    BodyRef, Constraint, ConstraintId, find_contacts, find_particle_contacts, solve_substep,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldConfig {
@@ -43,6 +46,9 @@ pub struct BodyId(pub u32);
 pub struct World {
     pub config: WorldConfig,
     pub bodies: Vec<RigidBody>,
+    /// Every cloth's particles, each cloth's in one contiguous run.
+    pub particles: Vec<Particle>,
+    pub cloths: Vec<Cloth>,
     pub constraints: Vec<Constraint>,
     /// A temporary joint, such as the cursor's hold on a body, solved after
     /// `constraints`. Kept apart so adding and dropping it never shifts a
@@ -58,6 +64,8 @@ impl World {
         Self {
             config,
             bodies: Vec::new(),
+            particles: Vec::new(),
+            cloths: Vec::new(),
             constraints: Vec::new(),
             grab: None,
             tick: 0,
@@ -70,6 +78,28 @@ impl World {
         let id = BodyId(self.bodies.len() as u32);
         self.bodies.push(body);
         id
+    }
+
+    /// Appends the cloth's particles to `particles` and the cloth to
+    /// `cloths`.
+    pub fn spawn_cloth(&mut self, builder: ClothBuilder) -> ClothId {
+        let id = ClothId(self.cloths.len() as u32);
+        let first = self.particles.len() as u32;
+        self.particles.extend(builder.particles());
+        self.cloths.push(Cloth::new(builder, first));
+        id
+    }
+
+    pub fn particle(&self, id: ParticleId) -> &Particle {
+        &self.particles[id.0 as usize]
+    }
+
+    pub fn cloth(&self, id: ClothId) -> &Cloth {
+        &self.cloths[id.0 as usize]
+    }
+
+    pub fn cloth_mut(&mut self, id: ClothId) -> &mut Cloth {
+        &mut self.cloths[id.0 as usize]
     }
 
     pub fn add_constraint(&mut self, constraint: Constraint) -> ConstraintId {
@@ -102,18 +132,22 @@ impl World {
 
     /// A hash of the bits of everything the next tick reads: the solver
     /// config, each body's pose, velocities, mass, inertia, shape, material
-    /// and type, and each joint and the grab without their multipliers. The
-    /// tick count, the `prev_*` fields, which every substep overwrites before
-    /// reading, and the multipliers, which restart each substep, are left out.
+    /// and type, each particle, each cloth's material and links, and each
+    /// joint and the grab, all without their multipliers. The tick count,
+    /// the `prev_*` fields, which every substep overwrites before reading,
+    /// and the multipliers, which restart each substep, are left out.
     pub fn state_hash(&self) -> u64 {
         fn floats(hasher: &mut DefaultHasher, values: &[f32]) {
             values.iter().for_each(|v| hasher.write_u32(v.to_bits()));
         }
         fn end(hasher: &mut DefaultHasher, body: BodyRef) {
-            hasher.write_u32(match body {
-                BodyRef::Rigid(id) => id.0,
-                BodyRef::Static => u32::MAX,
-            });
+            let (tag, id) = match body {
+                BodyRef::Rigid(id) => (0, id.0),
+                BodyRef::Static => (1, 0),
+                BodyRef::Particle(id) => (2, id.0),
+            };
+            hasher.write_u8(tag);
+            hasher.write_u32(id);
         }
         let h = &mut DefaultHasher::new();
         let c = self.config;
@@ -146,7 +180,31 @@ impl World {
                 }
             }
         }
-        for joint in self.constraints.iter().chain(&self.grab) {
+        for particle in &self.particles {
+            floats(h, &particle.position.to_array());
+            floats(h, &particle.velocity.to_array());
+            floats(h, &[particle.inverse_mass]);
+        }
+        for cloth in &self.cloths {
+            let m = cloth.material();
+            floats(
+                h,
+                &[
+                    m.stretch_compliance,
+                    m.shear_compliance,
+                    m.bending_compliance,
+                    m.damping,
+                    m.friction,
+                    m.tear_threshold.unwrap_or(-1.0),
+                    m.thickness,
+                ],
+            );
+            h.write_u8(m.coupling as u8);
+            h.write_u32(cloth.particles.start);
+            h.write_u32(cloth.particles.end);
+        }
+        let links = self.cloths.iter().flat_map(|c| c.links.iter().flatten());
+        for joint in self.constraints.iter().chain(&self.grab).chain(links) {
             match *joint {
                 Constraint::Distance {
                     a,
@@ -207,22 +265,45 @@ impl World {
         } = self.config;
         let h = self.substep();
         self.broad_phase.update(&self.bodies, gravity, timestep);
+        self.broad_phase.update_particles(
+            &self.bodies,
+            &self.particles,
+            &self.cloths,
+            gravity,
+            timestep,
+        );
         for _ in 0..substeps.max(1) {
             for body in &mut self.bodies {
                 body.prev_position = body.position;
                 body.prev_orientation = body.orientation;
                 integrate(body, integrator, gravity, h);
             }
+            for cloth in &mut self.cloths {
+                cloth.integrate(&mut self.particles, integrator, gravity, h);
+                cloth.reset_lambdas();
+            }
             find_contacts(&self.bodies, self.broad_phase.pairs(), &mut self.contacts);
+            find_particle_contacts(
+                &self.bodies,
+                &self.particles,
+                &self.cloths,
+                self.broad_phase.particle_pairs(),
+                &mut self.contacts,
+            );
             solve_substep(
                 &mut self.bodies,
+                &mut self.particles,
                 &mut self.constraints,
+                &mut self.cloths,
                 self.grab.as_mut_slice(),
                 &mut self.contacts,
                 solver_iterations,
                 h,
                 gravity,
             );
+            for cloth in &mut self.cloths {
+                cloth.tear(h);
+            }
         }
         for body in &mut self.bodies {
             body.force = Vec3::ZERO;

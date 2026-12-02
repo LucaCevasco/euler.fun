@@ -33,6 +33,10 @@ pub struct Snapshot {
     pub joints: Vec<[Vec3; 2]>,
     /// The grabbed point and the point it is pulled to.
     pub grab: Option<[Vec3; 2]>,
+    /// Every particle's position, by particle index.
+    pub particles: Vec<Vec3>,
+    /// Every cloth's untorn triangles, by particle index.
+    pub triangles: Vec<[u32; 3]>,
 }
 
 impl World {
@@ -53,7 +57,7 @@ impl World {
             .contacts
             .extend(self.contacts().iter().filter_map(|c| match c {
                 Constraint::Contact(contact) => Some(ContactState {
-                    point: contact.point(&self.bodies),
+                    point: contact.point(&self.bodies, &self.particles),
                     normal: contact.normal(),
                 }),
                 Constraint::Distance { .. } | Constraint::Attachment { .. } => None,
@@ -62,8 +66,18 @@ impl World {
         snapshot.joints.extend(
             self.constraints
                 .iter()
-                .filter_map(|joint| joint.anchors(&self.bodies)),
+                .filter_map(|joint| joint.anchors(&self.bodies, &self.particles)),
         );
-        snapshot.grab = self.grab.and_then(|grab| grab.anchors(&self.bodies));
+        snapshot.grab = self
+            .grab
+            .and_then(|grab| grab.anchors(&self.bodies, &self.particles));
+        snapshot.particles.clear();
+        snapshot
+            .particles
+            .extend(self.particles.iter().map(|p| p.position));
+        snapshot.triangles.clear();
+        for cloth in &self.cloths {
+            snapshot.triangles.extend_from_slice(&cloth.triangles);
+        }
     }
 }

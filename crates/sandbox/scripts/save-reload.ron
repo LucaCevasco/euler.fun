@@ -1,9 +1,12 @@
 [
+    (0, Zoom(0.9)),
+    (0, Orbit(yaw: -10.0, pitch: -12.0)),
     (300, Pause),
     (301, Capture("before")),
     (302, SaveScene("saved.json")),
     (303, LoadScene("saved.json")),
-    (304, Capture("save-reload")),
+    (304, Capture("reloaded")),
     (305, Resume),
-    (420, Quit),
+    (785, Capture("after")),
+    (785, Quit),
 ]

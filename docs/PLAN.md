@@ -309,61 +309,61 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 **Files.**
 
-- [ ] Create `crates/physics-core/src/cloth.rs`.
-- [ ] Edit `crates/physics-core/src/solver/constraint.rs` to add `BodyRef::Particle` and the `Bending` variant.
-- [ ] Edit `crates/physics-core/src/collision/narrow.rs` for particle-sphere and particle-OBB contacts.
-- [ ] Create `crates/presets/src/gravity_net.rs`, `assets/scenes/gravity-net.json`, and `crates/physics-core/tests/cloth.rs`.
-- [ ] Edit `crates/renderer/src/mesh.rs` to upload a dynamic cloth mesh each frame.
+- [x] Create `crates/physics-core/src/cloth.rs`.
+- [x] Edit `crates/physics-core/src/solver/constraint.rs` to add `BodyRef::Particle`. No `Bending` variant was needed, since bending is a distance link across two cells.
+- [x] Edit `crates/physics-core/src/collision/narrow.rs` for particle-sphere and particle-OBB contacts.
+- [x] Create `crates/presets/src/gravity_net.rs`, `assets/scenes/gravity-net.json`, and `crates/physics-core/tests/cloth.rs`.
+- [x] Edit `crates/renderer/src/mesh.rs` to upload a dynamic cloth mesh each frame.
 
 **Build.**
 
-- [ ] `Cloth` from spec section 7 keeps particles in `World.particles` as one contiguous `Vec<Particle>`, and each cloth holds an index range. Constraints point at particles through `BodyRef::Particle`, so they join the E1 solver with no second loop.
-- [ ] `ClothBuilder::grid(n, m)` emits structural, shear, and bending constraints, each with its own compliance from `ClothMaterial`. Pins are particles with zero inverse mass.
-- [ ] Particle contacts with rigid bodies are `Contact` constraints between `Particle` and `Rigid`. The rigid side gets the reaction through the generalized inverse mass, which is two-way coupling with rotation. One-way coupling is a flag that gives the rigid side zero inverse mass in that constraint.
-- [ ] Tearing removes a structural constraint when `λ / h²` passes `tear_threshold`. The spec puts tearing in phase 5, but Gravity Net needs it and XPBD already computes the force.
+- [x] `Cloth` from spec section 7 keeps particles in `World.particles` as one contiguous `Vec<Particle>`, and each cloth holds an index range. Constraints point at particles through `BodyRef::Particle`, so they join the E1 solver with no second loop.
+- [x] `ClothBuilder::grid(n, m)` emits structural, shear, and bending constraints, each with its own compliance from `ClothMaterial`. Pins are particles with zero inverse mass.
+- [x] Particle contacts with rigid bodies are `Contact` constraints between `Particle` and `Rigid`. The rigid side gets the reaction through the generalized inverse mass, which is two-way coupling with rotation. One-way coupling is a flag that gives the rigid side zero inverse mass in that constraint.
+- [x] Tearing removes a link when `λ / h²` passes `tear_threshold`. The spec puts tearing in phase 5, but Gravity Net needs it and XPBD already computes the force. Any link kind can tear, and a torn stretch link also cuts the bending links across it. Tearing is off by default and the inspector turns it on at 400 N.
 
 **You see.**
 
-- [ ] `cargo run --release -p sandbox -- --preset gravity-net` drops a 4 kg sphere on a 40 by 40 cloth pinned at the corners. The cloth sags, the sphere rebounds and settles, and a heavier sphere tears through.
+- [x] `cargo run --release -p sandbox -- --preset gravity-net` drops a 4 kg sphere on a 40 by 40 cloth pinned at every third edge particle, 52 pins. The cloth sags, the sphere rebounds and settles, and a 200 kg sphere tears a hole in the middle and falls through while the net stays hung. Corner pins were dropped because they tore the net off its corners, see Appendix A.
 
 **Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] `tests/cloth.rs` gains `pins_carry_cloth_weight`. Pin reactions sum to the cloth weight within 2 percent at rest. Run `cargo test --workspace`.
-- [ ] `coupling_conserves_momentum` checks that, during impact, the sphere's momentum loss equals the cloth's gain plus the pin impulse within 5 percent.
-- [ ] `sag_grows_with_mass` checks that sag depth rises strictly for 1, 4, and 16 kg spheres.
-- [ ] `no_tunneling_at_drop_speed` drops the sphere from 5 m and checks that no particle passes inside the sphere by more than 1 cm.
+- [x] `tests/cloth.rs` gains `pins_carry_cloth_weight`. Pin reactions sum to the cloth weight within 2 percent at rest. Run `cargo test --workspace`.
+- [x] `coupling_conserves_momentum` checks that, during impact, the sphere's momentum loss equals the cloth's gain plus the pin impulse within 5 percent.
+- [x] `sag_grows_with_mass` checks that sag depth rises strictly for 1, 4, and 16 kg spheres.
+- [x] `no_tunneling_at_drop_speed` drops the sphere from 5 m and checks that no particle passes inside the sphere by more than 1 cm.
 
 **Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `inherit-parent` at the PR head, per the boot recipe.
 
-- [ ] Lane 1. Regression lane against trunk. Run E3's Chaos Theory and Newton's Cradle lanes on E3 and on E4. Save `regression.png`. Pass when the physics telemetry is byte-identical.
-- [ ] Lane 2. Run a cloth hanging from two corners. Save `hang.png`. Pass when pin reactions sum to the cloth weight within 2 percent.
-- [ ] Lane 3. Run Gravity Net with the 4 kg sphere. Save `gravity-net.png`. Pass when the sphere ends above the cloth with no particle inside it.
-- [ ] Lane 4. Run Gravity Net at 1, 4, and 16 kg. Save `sag.png`. Pass when sag depth rises with mass.
-- [ ] Lane 5. Run Gravity Net with low stretch compliance. Save `rebound.png`. Pass when the sphere's vertical velocity turns positive after first contact.
-- [ ] Lane 6. Run Gravity Net with a 200 kg sphere and tearing on. Save `tear.png`. Pass when constraints break and the sphere ends below the cloth plane.
-- [ ] Lane 7. Run Gravity Net with one-way coupling. Save `one-way.png`. Pass when the sphere's trajectory matches free fall to the floor while the cloth still deforms.
-- [ ] Lane 8. Drop a rotated box on the cloth. Save `box-on-cloth.png`. Pass when the box comes to rest on the cloth and its angular velocity decays to under 0.01 rad/s.
-- [ ] Lane 9. Run `stiffness-live.ron`, which lowers stretch stiffness in the inspector mid-run. Save `stiffness.png`. Pass when the sag deepens within one second of the change.
-- [ ] Lane 10. Run an 80 by 80 cloth with a sphere. Save `cloth-80.png`. Pass when p95 frame time stays under 16.7 ms.
+- [x] Lane 1. Regression lane against trunk. Run E3's Chaos Theory and Newton's Cradle lanes on E3 and on E4. Save `regression.png`. Pass when the physics telemetry is byte-identical.
+- [x] Lane 2. Run a cloth hanging from two corners. Save `hang.png`. Pass when pin reactions sum to the cloth weight within 2 percent.
+- [x] Lane 3. Run Gravity Net with the 4 kg sphere. Save `gravity-net.png`. Pass when the sphere ends above the cloth with no particle inside it.
+- [x] Lane 4. Run Gravity Net at 1, 4, and 16 kg. Save `sag.png`. Pass when sag depth rises with mass.
+- [x] Lane 5. Run Gravity Net on a stiff net and on a soft one, stretch and shear compliance 1e-3. Save `rebound.png`. Pass when the sphere's vertical velocity turns positive after first contact on both, and the soft net dips deeper without the sphere reaching the floor.
+- [x] Lane 6. Run Gravity Net with a 200 kg sphere and tearing on. Save `tear.png`. Pass when links break within 1 m of the sphere and none at a pin, the sphere ends below the cloth, every pin still carries over 0.01 N, and 4 kg and 16 kg drops tear nothing. Tightened after the first round, whose net fell off its corners and passed the old predicate on its letter.
+- [x] Lane 7. Run Gravity Net with one-way coupling. Save `one-way.png`. Pass when the sphere's trajectory matches free fall to the floor while the cloth still deforms.
+- [x] Lane 8. Drop a rotated box on the cloth. Save `box-on-cloth.png`. Pass when the box comes to rest on the cloth and its angular velocity decays to under 0.01 rad/s.
+- [x] Lane 9. Run `stiffness-live.ron`, which lowers stretch stiffness in the inspector mid-run. Save `stiffness.png`. Pass when the sag deepens within one second of the change.
+- [x] Lane 10. Run an 80 by 80 cloth with a sphere. Save `cloth-80.png`. Pass when p95 frame time stays under 16.7 ms.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
-- [ ] Metric. Crowd tick time at E3 and E4, plus tick time for an 80 by 80 cloth with one sphere at E4.
-- [ ] Probe. `cargo bench -p physics-core --bench step` on E3 and E4, interleaved three times each, plus a `cloth_80` bench at E4.
-- [ ] Baseline. Record the E3 crowd tick first.
-- [ ] Rule. The crowd tick regresses no more than 5 percent. The cloth tick fails above 4 ms.
+- [x] Metric. Crowd tick time at E3 and E4, plus tick time for an 80 by 80 cloth with one sphere at E4.
+- [x] Probe. `cargo bench -p physics-core --bench step` on E3 and E4, interleaved three times each, plus a `cloth_80` bench at E4.
+- [x] Baseline. Record the E3 crowd tick first.
+- [x] Rule. The crowd tick regresses no more than 5 percent. The cloth tick fails above 4 ms.
 
 **Review gate.** The operator reviews before merge.
 
-- [ ] Copy the screenshots from lanes 3, 5, and 6 into `docs/review/e4-review-<slug>.png`.
-- [ ] Record a 30 to 60 second video of Gravity Net at 4 kg and at 200 kg with `screencapture -v`. Save it as `docs/review/e4-review.mp4`.
-- [ ] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click.
+- [x] Copy the screenshots from lanes 3, 5, and 6 into `docs/review/e4-review-<slug>.png`.
+- [x] Record a 30 to 60 second video of Gravity Net at 4 kg and at 200 kg with `screencapture -v`. Save it as `docs/review/e4-review.mp4`. It runs 27.1 s, short of 30, because a calendar banner covered the window after that and was trimmed out. Kept out of git.
+- [x] Post the screenshots and the video in chat. Stop at stack-ready. Wait for the operator's click. Posted with the PR.
 
 **Merge.**
 
-- [ ] Root's clean verdict at the exact head SHA.
-- [ ] Skipped in Claude Code. Bugbot triage, no forge.
-- [ ] Rebased onto `e3-joints` after the verdict, patch-id unchanged.
+- [x] Root's clean verdict at the exact head SHA. The root reran the gates at `2b771cd` (59 tests) and reviewed the screenshots. Eleven lanes, the ten above plus a save-reload lane, passed in the fix owner's run. Commits `f32265c` and `c84cb69` are failing tests that land before their fixes, so they are red on their own.
+- [x] Skipped in Claude Code. Bugbot triage, no forge.
+- [x] Branched from `main` at `b4d0b88`, which already holds E3, so no rebase was needed.
 - [ ] The operator merges `e4-cloth` into `main` with `--ff-only` after E3.
 
 ## Close the program
@@ -385,6 +385,19 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 
 - Newton's Cradle. A Gauss-Seidel position solver spreads the striker's momentum over touching balls instead of passing it to the far ball. Settled in E3 at d3a2443. With 1 mm gaps the far ball leaves at 100.0 percent of the striker's speed and the middle balls keep 0.21 percent. With the gaps closed it leaves at 30.2 percent.
 - Pendulum substeps, settled in E3. Chaos Theory's worst twin drifts 7.8 percent at 120 substeps, 4.1 percent at 240, and 2.9 percent at 300, so the preset runs at 300. Newton's Cradle runs at 40.
+- Gravity Net pins and tearing, settled in E4 at 2b771cd. All at 200 kg on the 40 by 40 net.
+
+| Candidate | Outcome |
+|---|---|
+| Corner pins | 20 links torn, all at a pin. The net falls flat. Untorn peaks are 652 N at the pins and 219 N near the sphere. |
+| Every edge particle pinned | Tears through the middle, but 12 pins carry under 0.01 N. |
+| Every third edge particle, chosen | 63 links torn within 0.39 m of the sphere, none at a pin. The weakest pin holds 0.12 N. |
+| Every thirteenth edge particle | Tears at the pins like corners. |
+| 20 or 40 substeps, 4 or 10 iterations, corner pins | Still tears at the corners, at 2 to 4 times the cost. |
+| Rigid inverse mass scaled at particle contacts | Tears at the corners at 10 times, and nothing tears at 100 times. It also breaks momentum. |
+| Strain-based tearing, corner pins | No threshold separates a 16 kg drop at the pins from 200 kg near the sphere. Not built. |
+
+  The threshold is 400 N, 2.2 times over the 16 kg peak of 181 N. Every threshold from 350 to 600 N tears a 200 kg drop through the middle.
 - Readback cost, settled in E2. Capture renders into its own texture and encodes PNG off the frame thread. A capture frame costs 19.8 ms of CPU work against a 3.84 ms median, and the worst frame interval was 24.05 ms. Encoding on the frame thread had cost 310 ms per capture.
 
 ## Appendix B. Alternatives rejected
@@ -406,6 +419,7 @@ Lanes run locally on the operator's Mac (Apple M5, Metal). There are no cloud VM
 - Codegen partitioning moves bench numbers by about 5 percent with no source change (E3, E4). E2's crowd tick read 4.5 percent slower than E1 with `step()` untouched, and both matched at 3.52 ms with `codegen-units = 1`. A unit that grows `physics-core` can cross the 5 percent rule with no real regression. The fix candidate is benching with `codegen-units = 1` on both sides.
 - E2 sandbox details, fixed in E3. The energy panel now reads "ΔE vs start" and Hz reads 0 while paused. Hand input (orbit drag, zoom, click select, the pixel to viewport step of the grab, inspector widgets) still has no check, so the operator tries it by hand at each review gate.
 - E3 leftovers. `lanes.py`, the E2 runner, no longer runs lane 1 because `falling_spheres.rs` now returns a `Scene`, and `lanes_e3.py` replaces it. `World::state_hash` uses `DefaultHasher`, which is stable only within one toolchain, and the toolchain is pinned. A scene file with a string where a number belongs names the entity but not the field. Hz at time scale 0 decays slowly instead of reading 0.
+- E4 leftovers. The 4 kg default sags 0.355 m on edge pins against 0.64 m on corners, so it looks flatter. A 16 kg sphere takes 18 s to settle. The links next to the pins reach 308 N at 200 kg, only 1.3 times under the threshold. The codegen partitioning effect showed again, `cloth_80` reading 2.96 ms against 2.41 ms before a commit its step never runs, and matching with one codegen unit. A saved deformed cloth is about 148 KB.
 - wgpu, winit, and egui change APIs between releases (E2). The owner pins exact versions in `Cargo.lock` and picks an egui release whose `egui-wgpu` matches the wgpu version.
 
 ## Appendix D. Links and reading list

@@ -1,0 +1,7 @@
+[
+    (0, Zoom(0.9)),
+    (0, Orbit(yaw: -10.0, pitch: -6.0)),
+    (720, SaveScene("torn.json")),
+    (720, Capture("tear")),
+    (720, Quit),
+]

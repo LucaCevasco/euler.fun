@@ -1,6 +1,7 @@
 use glam::Vec3;
 
 use crate::body::{Collider, RigidBody};
+use crate::cloth::{Cloth, Coupling, Particle};
 use crate::collision::{Aabb, bounding_radius, bounds, world_plane};
 
 /// Slack added to every box beyond the motion bound, so contacts within this
@@ -22,11 +23,78 @@ pub(crate) struct BroadPhase {
     planes: Vec<u32>,
     axis: usize,
     pairs: Vec<(u32, u32)>,
+    particle_pairs: Vec<ParticlePair>,
+}
+
+/// A cloth particle and a rigid body that may touch within the tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ParticlePair {
+    pub particle: u32,
+    pub body: u32,
+    pub cloth: u32,
 }
 
 impl BroadPhase {
     pub fn pairs(&self) -> &[(u32, u32)] {
         &self.pairs
+    }
+
+    pub fn particle_pairs(&self) -> &[ParticlePair] {
+        &self.particle_pairs
+    }
+
+    /// Pairs each cloth particle with every rigid body whose box from the
+    /// last `update` meets the particle's sphere grown by its motion over a
+    /// tick of `dt`, skipping pairs where neither side can move.
+    ///
+    /// ponytail: a scan of particles times bodies, cheap for a few bodies
+    /// over a cloth. Sweep particles with the bodies once scenes hold many
+    /// bodies and cloths.
+    pub fn update_particles(
+        &mut self,
+        bodies: &[RigidBody],
+        particles: &[Particle],
+        cloths: &[Cloth],
+        gravity: Vec3,
+        dt: f32,
+    ) {
+        self.particle_pairs.clear();
+        let reach = gravity.length() * dt;
+        for (c, cloth) in cloths.iter().enumerate() {
+            let material = cloth.material();
+            let two_way = material.coupling == Coupling::TwoWay;
+            for (i, body) in bodies.iter().enumerate() {
+                let body_moves = two_way && body.inverse_mass > 0.0;
+                let plane = match body.collider {
+                    Collider::Plane { normal, offset } => Some(world_plane(body, normal, offset)),
+                    _ => None,
+                };
+                let aabb = &self.aabbs[i];
+                for p in cloth.particles.clone() {
+                    let particle = &particles[p as usize];
+                    if particle.inverse_mass == 0.0 && !body_moves {
+                        continue;
+                    }
+                    let center = particle.position;
+                    let extent =
+                        material.thickness + (particle.velocity.length() + reach) * dt + MARGIN;
+                    let hit = match plane {
+                        Some((n, d)) => n.dot(center) - extent <= d,
+                        None => aabb.overlaps(&Aabb {
+                            min: center - Vec3::splat(extent),
+                            max: center + Vec3::splat(extent),
+                        }),
+                    };
+                    if hit {
+                        self.particle_pairs.push(ParticlePair {
+                            particle: p,
+                            body: i as u32,
+                            cloth: c as u32,
+                        });
+                    }
+                }
+            }
+        }
     }
 
     /// Finds every pair whose boxes, grown to cover the motion of one tick of

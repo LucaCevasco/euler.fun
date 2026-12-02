@@ -2,6 +2,7 @@ pub mod chaos_theory;
 #[path = "../../physics-core/examples/common/crowd_scene.rs"]
 pub mod crowd;
 pub mod falling_spheres;
+pub mod gravity_net;
 pub mod newtons_cradle;
 pub mod springs;
 
@@ -34,6 +35,10 @@ pub const PRESETS: &[Preset] = &[
     Preset {
         name: "springs",
         scene: springs::scene,
+    },
+    Preset {
+        name: "gravity-net",
+        scene: gravity_net::scene,
     },
 ];
 

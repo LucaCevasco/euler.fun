@@ -60,7 +60,7 @@ A file looks like this, shortened:
 }
 ```
 
-- **Bodies and joints share one list.** A joint names its bodies by their position in `entities`, and `null` means a fixed point in the world.
+- **Bodies, joints, and cloths share one list.** A joint names its bodies by their position in `entities`, and `null` means a fixed point in the world. A cloth entity holds its grid, size, pins, such as `{"edges": {"every": 3}}`, and material.
 - **A spring is saved as a `distance` joint with a compliance**, as section 5 explains.
 - **The tick rate is saved as `tickRateHz: 120`, not as `0.008333`.** That decimal does not give exactly the same number in the computer as 1/120, and it would break determinism.
 - **Every file is validated on load.** A bad file shows an error that names the field, such as `entities[1].radius: missing, a sphere needs it`, and the window keeps running.
@@ -109,7 +109,7 @@ More of either gives more precision and costs more CPU time. The spec proposed 2
 
 ## 5. The solver: XPBD
 
-Every rule between bodies is handled by a single solver, **XPBD** (Extended Position Based Dynamics). That covers a contact, a joint, a spring, the mouse grab, and, in E4, every thread of a cloth. We follow Müller et al., *Detailed Rigid Body Simulation with Extended Position Based Dynamics*, 2020.
+Every rule between bodies is handled by a single solver, **XPBD** (Extended Position Based Dynamics). That covers a contact, a joint, a spring, the mouse grab, and every thread of a cloth. We follow Müller et al., *Detailed Rigid Body Simulation with Extended Position Based Dynamics*, 2020.
 
 The idea is simple. Instead of computing forces and hoping bodies end up where they should, the solver moves positions directly so they satisfy each rule, and then derives from that correction the velocity that must have happened.
 
@@ -130,7 +130,7 @@ flowchart TD
 
 **Rotation.** When a rule pushes a point that is not a body's center, the solver splits the correction between moving and turning the body, according to its mass and its inertia in that direction. That is why a box that lands on an edge ends up spinning.
 
-**Why one solver.** The spec brought XPBD in at phase 3, for joints. We moved it to E1 for rigid bodies. In E4 the cloth and the Gravity Net sphere then push each other inside the same system, with no two engines passing the ball back and forth.
+**Why one solver.** The spec brought XPBD in at phase 3, for joints. We moved it to E1 for rigid bodies. In E4 the cloth and the Gravity Net sphere then push each other inside the same system, with no two engines passing the ball back and forth. A cloth particle is just one more kind of body a rule can point at.
 
 ### JOINTS panel
 
@@ -142,7 +142,7 @@ Change it mid-run and the oscillation period jumps to the new analytic value at 
 
 ### Grabbing with the mouse
 
-Dragging a body creates a temporary rule between the point you clicked and the cursor.
+Dragging a body, or a cloth particle, creates a temporary rule between the point you clicked and the cursor.
 - **Where the point goes.** It stays at the same depth from the camera, so the body moves in the plane you are looking at.
 - **How firmly it is held.** The rule's stiffness grows with the body's mass, so a heavy sphere and a light one both follow the cursor.
 - **No teleporting.** Since it is just another XPBD rule, the body keeps its inertia, swings, and collides with everything on the way.
@@ -220,29 +220,49 @@ A preset is a scene built only through the engine's public API. It has no physic
   - With 1 mm gaps, each impact lands in its own substep and passes the whole momentum on. The far ball leaves with 100.0 percent of the speed, and the middle balls keep 0.2 percent.
 - **springs.** Three masses hanging from springs of 20, 80, and 320 N/m. Each oscillates with its own period, `2π √(m/k)`.
 
-## 10. Cloth and Gravity Net (E4, next)
+## 10. Cloth and Gravity Net
 
-A cloth is a grid of particles joined by distance rules, all solved by the same XPBD solver. There are three kinds of rule, each with its own compliance:
+A cloth is a grid of particles joined by distance rules, all solved by the same XPBD solver. Gravity Net uses 40 by 40 particles over 6 m, so they sit 0.154 m apart. Each particle weighs 6.25 g, for 10 kg of cloth, and collides as a 2 cm sphere. There are three kinds of rule, each with its own compliance:
 
-| Rule | Joins | Controls |
-|---|---|---|
-| **Structural** | Each particle with its horizontal and vertical neighbors. | How much the cloth stretches. |
-| **Shear** | The diagonals. | How much it skews into a diamond. |
-| **Bending** | Particles two places apart. | How hard it is to fold. It is the difference between silk and canvas. |
+| Rule | Joins | Controls | Default compliance |
+|---|---|---|---|
+| **Structural** | Each particle with its horizontal and vertical neighbors. | How much the cloth stretches. | 0, rigid |
+| **Shear** | The diagonals. | How much it skews into a diamond. | 1e-4 m/N, 10000 N/m |
+| **Bending** | Particles two places apart. | How hard it is to fold. It is the difference between silk and canvas. | 1e-2 m/N, 100 N/m |
 
-**Pins.** Pins are fixed particles of infinite mass, and the cloth hangs from them.
+**Pins.** Pins are fixed particles of infinite mass, and the cloth hangs from them. Gravity Net pins every third particle along each edge, 52 pins in all, like a trampoline frame. Corner pins sound natural, but they funnel all the load into a few links at each corner, so a heavy sphere ripped the net off its corners instead of tearing through it.
+
+### CLOTH panel
+
+| Field | What it does |
+|---|---|
+| **Particles**, **Links torn** | Counts. |
+| **Stretch**, **Shear**, **Bending** | One slider per rule kind, from rigid to soft, in N/m. Softening stretch mid-run makes the net sag deeper within a second. |
+| **Tearing** | Turns tearing on, at 400 N by default. |
+| **Coupling** | **Two-way** or **One-way**. |
+
+Telemetry gains the **Pin force**, the total force the pins carry, the **Weakest pin**, and the **Lowest** particle's height.
 
 **Coupling.** This is how cloth and rigid bodies affect each other.
-- In **two-way** mode, the cloth slows the sphere and the sphere pushes the cloth down. Since there is a single solver, the push can also spin the body.
-- In **one-way** mode, the cloth deforms but the sphere falls as if the cloth were not there. It is useful for comparison.
+- In **two-way** mode, the cloth slows the sphere and the sphere pushes the cloth down. Since there is a single solver, the push can also spin the body. A rotated box dropped on the cloth comes to rest and stops turning.
+- In **one-way** mode, the cloth deforms but the sphere falls exactly as if the cloth were not there. It is useful for comparison.
 
-**Tearing.** XPBD computes the force each rule exerts. When the force in a structural thread passes the `tear_threshold`, that thread breaks.
+During an impact, the momentum the sphere loses equals what the cloth gains plus what the pins absorb, within 0.08 percent.
+
+**Tearing.** XPBD computes the force each rule exerts. When the force in a link passes the threshold, that link breaks, and a torn stretch link also cuts the bending links across it. The threshold is 400 N.
+
+| Sphere | Peak link force | Result |
+|---|---|---|
+| 4 kg | 76 N | Nothing tears. |
+| 16 kg | 181 N | Nothing tears. |
+| 200 kg | 732 N without tearing | 63 links tear within 0.4 m of the sphere and it falls through. |
 
 **Gravity Net** puts it all together.
-- A 4 kg sphere falls onto a 40 by 40 cloth hung by its corners. The cloth sags, the sphere bounces and settles.
-- A 200 kg sphere with tearing on goes straight through.
+- A 4 kg sphere falls from 5 m and hits the cloth at 7.5 m/s. The cloth sags, throws the sphere back up, and the sphere settles in a dip.
+- A heavier sphere sinks deeper. At rest, the cloth's lowest point sits 0.26, 0.36, and 0.47 m below its plane for 1, 4, and 16 kg.
+- With tearing on, a 200 kg sphere opens a hole in the middle and drops through it, while the net stays hung from all its pins.
 
-The E4 checks measure three things. Sag grows with mass. No particle ends up inside the sphere. The pin forces add up to the cloth's weight.
+**Saving.** A saved cloth keeps every particle's position and velocity and every torn link, so a sagging or torn net reloads exactly where it was. A fresh, untouched cloth is saved as just its grid.
 
 ## 11. Scripts, screenshots, and telemetry
 
@@ -260,6 +280,7 @@ These are the available commands:
 | Scenes | `LoadPreset`, `LoadScene`, `SaveScene` |
 | World | `SetGravity`, `SetTimeScale`, `SetSubsteps`, `SetIterations`, `SetIntegrator` |
 | Bodies and joints | `Select`, `SetMass`, `SetRestitution`, `SetFriction`, `SetCompliance` |
+| Cloth | `SetClothCompliance`, `SetTearThreshold`, `SetCoupling` |
 | Mouse grab | `Grab`, `MoveGrab`, `Release` |
 | Camera and view | `Orbit`, `Spin`, `Zoom`, `SetDebug` |
 | Output | `Capture`, `Quit` |
@@ -273,6 +294,7 @@ These are measured on an Apple M5. The details are in [perf.md](perf.md).
 | One tick with 1000 spheres in contact | 3.5 ms | 4 ms |
 | Sandbox frame with 1000 spheres, p95 | 8.6 ms | 16.7 ms, which is 60 FPS |
 | Loading the largest scene file, 1005 bodies | 0.9 ms | 50 ms |
+| One tick of an 80 by 80 cloth under a sphere | 3.0 ms | 4 ms |
 
 Two architecture rules protect these numbers. A tick never asks for new memory and reuses what it already has. And the engine depends on nothing graphical.
 
@@ -286,3 +308,4 @@ Two architecture rules protect these numbers. A tick never asks for new memory a
 | `timestep: 0.008333` in the JSON. | `tickRateHz: 120`. | The decimal does not reproduce the exact same number and would break determinism. |
 | Inertia as a 3×3 matrix. | Inertia as its three principal axes. | Just as exact for these shapes, and simpler and faster. |
 | Newton's Cradle with touching balls. | 1 mm gaps. | Measured. Touching balls pass on only 30 percent of the speed with this solver. |
+| Gravity Net pinned at the corners, with `pin_corners()`. | Pinned at every third edge particle. | Measured. Corner pins tear the net off its corners instead of through the middle. |

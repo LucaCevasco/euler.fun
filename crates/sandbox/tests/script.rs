@@ -1,4 +1,4 @@
-use physics_core::{Vec3, World};
+use physics_core::{BodyRef, Constraint, Vec3, World};
 use sandbox::app::{App, UiCommand};
 use sandbox::script::Script;
 
@@ -149,4 +149,47 @@ fn bad_scene_keeps_the_world_and_names_the_field() {
     assert!(error.contains("entities[1].radius"), "{error}");
     assert_eq!(app.world.state_hash(), before);
     assert_eq!(app.source, "falling-spheres");
+}
+
+/// A grab that misses every body holds the cloth particle under the
+/// pointer, which then follows the pointer across the view and drags the
+/// cloth with it, and lets go on release.
+#[test]
+fn scripted_grab_drags_a_cloth_particle() {
+    let mut app = App::new(UiCommand::LoadPreset("gravity-net".to_owned()));
+    app.camera.target = Vec3::new(1.5, 2.0, 1.5);
+    app.camera.pitch = 1.4;
+    let mut lines = String::from("[(0, Grab(x: 0.0, y: 0.0))");
+    for k in 1..=100 {
+        lines += &format!(", ({k}, MoveGrab(x: 0.0, y: {}))", 0.002 * k as f32);
+    }
+    lines += ", (120, Release)]";
+    let script = Script::parse(&lines).unwrap();
+    let dt = app.world.config.timestep;
+    let mut held = None;
+    let mut worst = 0.0f32;
+    for frame in 0..=110 {
+        app.frame(script.due(frame), dt);
+        if let Some(Constraint::Attachment {
+            a: BodyRef::Particle(id),
+            ..
+        }) = app.world.grab
+        {
+            held = held.or(Some((id, app.world.particle(id).position)));
+        }
+        if let Some([anchor, target]) = app.current.grab {
+            worst = worst.max(anchor.distance(target));
+        }
+    }
+    let (particle, start) = held.expect("the ray grabbed no particle");
+    let moved = app.world.particle(particle).position.distance(start);
+    eprintln!(
+        "grab: particle {} moved {moved:.3} m, anchor within {worst:.4} m of the pointer",
+        particle.0
+    );
+    assert!(app.selected.is_none());
+    assert!(moved > 0.5, "moved only {moved} m");
+    assert!(worst < 0.05, "anchor lagged {worst} m");
+    app.frame(script.due(120), dt);
+    assert!(app.world.grab.is_none());
 }

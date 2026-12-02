@@ -12,3 +12,6 @@ Machine is an Apple M5 MacBook, release profile, Rust 1.96.0. Each row is the cr
 | E3 | `crowd_1000` | 3.469 ms median of 5 interleaved rounds | 3.459 to 3.480 ms | E2 plus 5 percent | 61c144e measured 3.462 ms (3.435 to 3.513 ms) in the same rounds, so E3 is 0.19 percent slower, inside the noise. |
 | E3 | `scene_load`, `assets/scenes/crowd.json` | 0.945 ms median of 5 rounds | 0.940 to 0.952 ms | 50 ms | Reads, parses, validates, and builds 1005 bodies from a 294 KB file. |
 | E3 | sandbox frame interval, 1000 spheres | 8.61 ms p95 | | 16.7 ms | Frame work p95 is 4.36 ms. |
+| E4 | `crowd_1000` | 3.619 ms median of 3 interleaved rounds | 3.600 to 3.648 ms | E3 plus 5 percent | b4d0b88 measured 3.479 ms in the same rounds, so E4 is 4.0 percent slower. The first E4 round read 3.28 ms before a commit the crowd never runs, so most of the gap is codegen partitioning. |
+| E4 | `cloth_80`, 80 by 80 cloth under a resting sphere, edge pins | 2.956 ms median of 3 rounds | 2.937 to 2.986 ms | 4 ms | 2.43 ms at 33b97de and 2.94 ms with one codegen unit at head. The live sandbox tick averages 3.55 ms. |
+| E4 | sandbox frame interval, 80 by 80 cloth | 8.55 ms p95 | | 16.7 ms | |
