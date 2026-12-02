@@ -2,7 +2,7 @@
 
 This document explains the engine starting from what you see on screen. Each section starts from a control or a number in the interface, says what it means physically, and then how the engine computes it.
 
-It is the applied version of [SPEC.md](SPEC.md). The spec is the original idea. This document describes what is built, and marks where we departed from the spec and why. Units are always SI: meters, kilograms, seconds, joules. The Y axis points up.
+It is the applied version of [SPEC.md](SPEC.md), and [PHYSICS.md](PHYSICS.md) explains the math behind each scene. The spec is the original idea. This document describes what is built, and marks where we departed from the spec and why. Units are always SI: meters, kilograms, seconds, joules. The Y axis points up.
 
 ## 1. The mental model: world, tick, and frame
 
